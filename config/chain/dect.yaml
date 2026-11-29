@@ -1,6 +1,6 @@
 # @package _global_
 # Coordinates in `x` and the simplices of every rank as vertex indices.
-# For dect only; model.max_rank selects the ranks, so the ladder shares
+# For dect and nkf; model.max_rank selects the ranks, so a ladder shares
 # one cache.
 defaults:
   - /transform@dataset.transform.faces: face_index

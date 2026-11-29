@@ -1,8 +1,11 @@
+import math
+
 import pytest
 import torch
 from torch_geometric.data import Batch, Data
 
 from src.models.dect import DECT
+from src.models.nkf import NeuralKForms, quadrature
 from src.models.point_cloud.pointnet import PointNetPP
 from src.models.set.deep_sets import DeepSets
 from src.models.utils import target_rows
@@ -97,3 +100,35 @@ def test_pointnet_without_pos_channels_takes_every_column_as_position():
     split = PointNetPP(3, hidden_channels=16, pos_channels=3)
     batch = Batch.from_data_list([_cone(), _cone(1.0)])
     assert torch.equal(plain(batch), split(batch))
+
+
+@pytest.mark.parametrize("rank", [0, 1, 2, 3, 4])
+def test_quadrature_integrates_quadratics_exactly(rank):
+    nodes, weights = quadrature(rank)
+    # Integral of lambda_i * lambda_j over the standard simplex.
+    exact = (torch.ones(rank + 1, rank + 1) + torch.eye(rank + 1)) / math.factorial(rank + 2)
+    assert torch.allclose(torch.einsum("q,qi,qj->ij", weights, nodes, nodes), exact, atol=1e-6)
+
+
+def test_constant_top_form_integrates_to_the_signed_volume():
+    data = FaceIndex(max_rank=3)(_cone())
+    model = NeuralKForms(3, 1, n_forms=1, radius=1.0, max_rank=3, hidden_channels=8)
+    model.forms[3] = torch.nn.Sequential(torch.nn.Linear(3, 1))
+    torch.nn.init.zeros_(model.forms[3][0].weight)
+    torch.nn.init.ones_(model.forms[3][0].bias)
+    volumes = model.integrals(data.x, data.faces_index_3, 3).squeeze(1)
+    # (0, e1, e2, e3) and the three tetrahedra through (-1, -1, -1).
+    assert torch.allclose(volumes, torch.tensor([1.0, -1.0, 1.0, -1.0]) / 6)
+
+
+@pytest.mark.parametrize("task_level, rows", [("graph", 2), ("node", 10), ("triangle", 4)])
+def test_neural_k_forms_ignore_the_vertex_order_of_a_simplex(task_level, rows):
+    batch = Batch.from_data_list([FaceIndex(max_rank=3)(_cone()), FaceIndex(max_rank=3)(_cone(0.5))])
+    model = NeuralKForms(3, 1, n_forms=4, radius=4.0, max_rank=3, hidden_channels=16, task_level=task_level).eval()
+    out = model(batch)
+    assert out.shape == (rows, 1)
+    flipped = batch.clone()
+    for rank in (1, 2, 3):
+        flipped[f"faces_index_{rank}"] = batch[f"faces_index_{rank}"].flip(0)
+    assert torch.allclose(model(flipped), out, atol=1e-5)
+    assert not torch.allclose(model.embed(batch)[0], model.embed(batch)[1])
