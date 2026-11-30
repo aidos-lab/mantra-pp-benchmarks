@@ -369,6 +369,34 @@ the intersection numbers depend on the triangulation, which is where
 the gap between the point-set models and the models on the simplicial
 structure is the quantity of interest.
 
+### ECT in the model and self-supervised pretraining
+
+`ect_transformer` (`+experiment=cy/ecttf +chain=dect`) reads the
+coordinates and the `faces_index_<rank>` of the `dect` chain and
+computes the per-rank face counts on the device
+(`src/models/ect_counts.py`, equal to the cached transform with
+`per_rank`), so no ECT cache is built. `model.tokens` is `slot` (one
+linear embedding per direction, as `ect_vit`) or `operator` (a
+quadrature sum over the curve plus an encoding of the direction, valid
+for any direction set and threshold grid); `model.size` is `s`, `m`,
+`b` or `l` (128, 256, 512 or 1024 wide with 3, 6, 12 or 24 layers;
+`b` and `l` need a lower `trainer.learning_rate`).
+
+`pretrain.py` (config `config/pretrain.yaml`) pretrains such an encoder
+without labels on folders of padded points and faces, computing the ECT
+per batch:
+
+```bash
+python pretrain.py objective=multires size=b "data.sources=[/path/to/geometry]"
+```
+
+`objective=masked` hides half of the directions and predicts their
+curves, `multires` also coarsens the visible curves along the
+thresholds, `operator` draws fresh directions and threshold grids every
+step and asks a query decoder for unseen ones. The run resumes from
+`out` and stops after `max_hours`; `model.pretrained=<out>/encoder.pt`
+starts a fine-tuning run from it.
+
 ### Node-level tasks
 
 `task.task_level=node` predicts one value per triangulation vertex:
