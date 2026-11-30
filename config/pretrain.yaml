@@ -1,0 +1,82 @@
+# Configuration of pretrain.py: self-supervised pretraining of an ECT
+# encoder on unlabelled polytopes (src/models/ect_pretrain.py).
+
+name: ${objective}-${size}
+seed: 0
+device: cuda
+
+# masked | multires | operator
+objective: multires
+# s | m | b | l: 128 / 256 / 512 / 1024 wide with 3 / 6 / 12 / 24 layers.
+size: b
+
+data:
+  # Geometry folders: points.npy, counts.npy and faces_<rank>.npy each.
+  sources: []
+  # Odds of drawing a batch from each source; null draws by size.
+  weights: null
+  # Polytopes held out per source for the validation errors.
+  num_val: 5000
+  # Keep the geometry on the device; false leaves it in host memory.
+  on_device: true
+
+# Fixed grid of the slot objectives and of fine-tuning: the directions of
+# EulerCharacteristicTransform for this seed, thresholds in [-radius, radius].
+dim: 4
+num_directions: 64
+resolution: 64
+radius: 8.0
+direction_seed: 0
+
+# Slot objectives.
+mask_ratio: 0.5
+# Coarsening factors of the visible curves (multires only), drawn per sample.
+strides: [1, 2, 4, 8]
+
+# Operator objective: values drawn per step.
+operator:
+  visible: [16, 24, 32, 48, 64]
+  input_thresholds: [16, 32, 64]
+  query_directions: 16
+  query_thresholds: [16, 32]
+  # Validation settings [visible directions, input thresholds, query
+  # thresholds]; the last four lie outside the training ranges.
+  tests:
+    seen: [32, 64, 32]
+    dirs8: [8, 32, 32]
+    dirs256: [256, 32, 32]
+    in8: [32, 8, 32]
+    in256: [32, 256, 32]
+    out256: [32, 64, 256]
+
+decoder:
+  width: 256
+  layers: 4
+  heads: 8
+
+batch_size: 1024
+eval_batch_size: 500
+learning_rate: 0.0003
+weight_decay: 0.05
+warmup_steps: 2000
+max_steps: 200000
+grad_clip: 1.0
+# bfloat16 autocast on CUDA.
+amp: true
+compile: false
+
+log_every: 100
+eval_every: 2000
+checkpoint_minutes: 30
+# Stop cleanly after this long; a resubmitted job resumes from `out`.
+max_hours: 70
+
+out: checkpoints/pretrain/${name}
+
+logger:
+  entity: null
+  project: mantra-cy-ect-pretrain
+
+hydra:
+  run:
+    dir: outputs/pretrain/${name}/${now:%Y-%m-%d_%H-%M-%S}
