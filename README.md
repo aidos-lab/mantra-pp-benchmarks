@@ -325,7 +325,8 @@ MLP head); with `model.pool_method=max` it is vanilla PointNet without
 the transform nets. `pointnetpp` is PointNet++ in the form of PyTorch
 Geometric's `pointnet2` examples (farthest point sampling starting at
 the origin,
-radius grouping with `sa_radii` sized for integer coordinates, and
+radius grouping with `sa_radii` sized for integer coordinates, the
+`max_num_neighbors` nearest points where a group has more, and
 feature-propagation levels at node level). It needs `torch-cluster`,
 which `uv sync` installs.
 

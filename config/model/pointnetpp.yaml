@@ -10,7 +10,8 @@ pos_channels: null
 # radii are sized for integer lattice coordinates.
 sa_ratios: [0.5, 0.5]
 sa_radii: [2.0, 4.0]
-# Points kept per group; large enough never to truncate one.
+# Points kept per group, the nearest within the radius. 512 never
+# truncates a group of lattice points; simplex points need a cap.
 max_num_neighbors: 512
 # Neighbours of the k-NN interpolation of the node-level head.
 k: 3
