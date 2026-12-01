@@ -175,18 +175,24 @@ def create_dataset(cfg):
         )
         val_dataset = CalabiYauDataset(split_type="val", **dataset_parameters)
         test_dataset = CalabiYauDataset(split_type="test", **dataset_parameters)
-        ood_datasets = {
-            f"ood_{name}": CalabiYau(
-                root=dataset_cfg.root,
-                name=cache_name(dataset_cfg),
-                version=dataset_cfg.version,
-                local_path=path,
-                pre_transform=pre_transform,
-                pre_transform_workers=dataset_cfg.pre_transform_workers,
-                transform=task_transform,
-            )
-            for name, path in dataset_cfg.ood_paths.items()
-        }
+        ood_datasets = {}
+        for name, path in dataset_cfg.ood_paths.items():
+            if dataset_cfg.ood_split:
+                # The split a run trained on the whole of this file gets.
+                ood_datasets[f"ood_{name}"] = CalabiYauDataset(
+                    split_type=dataset_cfg.ood_split,
+                    **{**dataset_parameters, "local_path": path, "limit": None},
+                )
+            else:
+                ood_datasets[f"ood_{name}"] = CalabiYau(
+                    root=dataset_cfg.root,
+                    name=cache_name(dataset_cfg),
+                    version=dataset_cfg.version,
+                    local_path=path,
+                    pre_transform=pre_transform,
+                    pre_transform_workers=dataset_cfg.pre_transform_workers,
+                    transform=task_transform,
+                )
     else:
         dataset_parameters = {
             "root": dataset_cfg.root,
