@@ -12,15 +12,22 @@ cached. Objectives (`src.models.ect_pretrain`):
   thresholds by a factor drawn per sample.
 - `operator`: fresh random directions and threshold grids per step; a
   query decoder predicts the counts of unseen directions on another grid.
+- `vertex`: per-vertex tokens (`src.models.ect_vertex`); half of the
+  directions are hidden and every vertex predicts the faces attributed
+  to it in them.
 
 The run is step-based, checkpoints to `out` and resumes from there, and
-stops cleanly after `max_hours`, so a SLURM job can be resubmitted until
-`max_steps` is reached. `<out>/encoder.pt` is what
-`src.models.ect_transformer.EctTransformer` loads.
+stops cleanly after `max_hours` or on SIGTERM (a preempted or cancelled
+SLURM job), so a job can be resubmitted or requeued until `max_steps` is
+reached. `<out>/encoder.pt` is what
+`src.models.ect_transformer.EctTransformer` loads, or
+`src.models.ect_vertex.EctVertexTransformer` for `vertex`.
 """
 
 import math
 import os
+import signal
+import threading
 import time
 from pathlib import Path
 
@@ -31,8 +38,9 @@ import torch.nn.functional as F
 import wandb
 from omegaconf import OmegaConf
 
-from src.models.ect_counts import ect_counts_padded
+from src.models.ect_counts import ect_counts_padded, flatten_padded
 from src.models.ect_pretrain import EctEncoder, MaskedDirections, QueryReconstruction
+from src.models.ect_vertex import MaskedVertexDirections, VertexEncoder
 
 NUM_FACE_RANKS = 4
 
@@ -67,6 +75,10 @@ class Source:
 
 
 def build_model(cfg) -> torch.nn.Module:
+    if cfg.objective == "vertex":
+        return MaskedVertexDirections(
+            VertexEncoder(cfg.size, cfg.dim, cfg.num_directions, NUM_FACE_RANKS, cfg.direction_seed)
+        )
     tokens = "operator" if cfg.objective == "operator" else "slot"
     encoder = EctEncoder(
         tokens, cfg.size, NUM_FACE_RANKS + 1, cfg.num_directions, cfg.resolution, cfg.radius, cfg.dim, cfg.direction_seed
@@ -89,6 +101,10 @@ def losses(model: torch.nn.Module, geometry: tuple, cfg, autocast, setting: tupl
     query thresholds); training draws it from `cfg.operator`.
     """
     points, faces, counts = geometry
+    if cfg.objective == "vertex":
+        x, batch_index, flat = flatten_padded(points, faces, counts)
+        with autocast():
+            return model(x, batch_index, flat, len(points), cfg.mask_ratio)
     encoder = model.encoder
     if cfg.objective != "operator":
         image = ect_counts_padded(points, faces, counts, encoder.directions, encoder.thresholds)
@@ -196,6 +212,8 @@ def main(cfg) -> None:
         save(out / "last.pt", {"model": model.state_dict(), "optimiser": optimiser.state_dict(), "step": step, "run_id": run.id, "hours": hours})
         save(out / "encoder.pt", {"encoder": model.encoder.state_dict(), "config": OmegaConf.to_container(cfg), "step": step})
 
+    terminated = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: terminated.set())
     start = last_checkpoint = last_log = time.time()
     samples_since_log = 0
     model.train()
@@ -231,8 +249,9 @@ def main(cfg) -> None:
         if time.time() - last_checkpoint > 60 * cfg.checkpoint_minutes:
             checkpoint()
             last_checkpoint = time.time()
-        if time.time() - start > 3600 * cfg.max_hours:
-            print(f"time budget reached at step {step}; resubmit to continue", flush=True)
+        if terminated.is_set() or time.time() - start > 3600 * cfg.max_hours:
+            reason = "SIGTERM" if terminated.is_set() else "time budget reached"
+            print(f"{reason} at step {step}; resubmit to continue", flush=True)
             break
     checkpoint()
     run.finish()

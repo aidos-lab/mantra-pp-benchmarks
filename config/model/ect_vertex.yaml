@@ -1,0 +1,24 @@
+_target_: src.models.ect_vertex.EctVertexTransformer
+
+# Run with the dect chain: coordinates in `x` and faces_index_<rank>.
+# One token per vertex: its coordinates and, per direction, the faces of
+# each rank it is the highest vertex of. No transform is cached.
+
+# s | m | b | l: 128 / 256 / 512 / 1024 wide with 3 / 6 / 12 / 24 layers.
+size: s
+# Directions of EulerCharacteristicTransform for this seed.
+num_directions: 64
+seed: 0
+max_rank: 4
+# attributed | degree | none; the last two are controls without directions.
+features: attributed
+
+dropout: 0.0
+# Encoder checkpoint of pretrain.py objective=vertex (<out>/encoder.pt); null trains from scratch.
+pretrained: null
+# Keep the pretrained encoder fixed.
+freeze: false
+
+out_channels: 1 # Get from task
+task_level: graph # Get from task
+head_layers: 0

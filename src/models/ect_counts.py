@@ -117,3 +117,51 @@ def ect_counts_padded(
         histogram.scatter_add_(2, first, torch.ones_like(first, dtype=histogram.dtype))
         out.append(histogram[..., :resolution].cumsum(-1))
     return torch.stack(out, 1)
+
+
+def attributed_faces(x: torch.Tensor, faces: list[torch.Tensor], directions: torch.Tensor) -> torch.Tensor:
+    """Faces of every rank whose highest vertex each vertex is, per direction.
+
+    A face enters the sublevel complex of a direction together with its
+    highest vertex, so the transform is the sum of these counts over the
+    vertices at or below the threshold: they hold the per-rank ECT of the
+    directions without a threshold grid.
+
+    Parameters
+    ----------
+    x, faces, directions
+        As in `ect_counts`.
+
+    Returns
+    -------
+    torch.Tensor
+        `(num_vertices, num_directions, len(faces) + 1)`; rank 0 is one
+        everywhere.
+    """
+    heights = x @ directions.T
+    direction = torch.arange(len(directions), device=x.device)
+    out = [torch.ones_like(heights)]
+    for index in faces:
+        highest = index.T.gather(1, heights[index].argmax(0))
+        flat = (highest * len(directions) + direction).reshape(-1)
+        count = torch.zeros(heights.numel(), device=x.device)
+        out.append(count.scatter_add_(0, flat, torch.ones(len(flat), device=x.device)).view_as(heights))
+    return torch.stack(out, -1)
+
+
+def flatten_padded(
+    points: torch.Tensor, faces: list[torch.Tensor], counts: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]:
+    """Padded samples (see `ect_counts_padded`) as the flat batch `ect_counts` reads.
+
+    Returns the coordinates of the real points, the sample of each and,
+    per rank, the face indices `(rank + 1, num_faces)` into those points.
+    """
+    steps = lambda size: torch.arange(size, device=points.device)
+    present = steps(points.shape[1]) < counts[:, :1]
+    offset = counts[:, 0].cumsum(0) - counts[:, 0]
+    flat = [
+        (index + offset[:, None, None])[steps(index.shape[1]) < counts[:, rank, None]].T
+        for rank, index in enumerate(faces, start=1)
+    ]
+    return points[present], present.nonzero()[:, 0], flat
