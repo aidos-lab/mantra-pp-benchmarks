@@ -1,0 +1,10 @@
+# @package _global_
+# Per-vertex ECT transformer; run with the dect chain. model.size and
+# model.pretrained pick the encoder. The learning rate below suits the
+# s and m sizes; b and l need a lower one.
+defaults:
+  - /experiment/cy/base
+  - override /model: ect_vertex
+
+trainer:
+  learning_rate: 0.0005

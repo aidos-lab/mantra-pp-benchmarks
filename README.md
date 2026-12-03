@@ -397,6 +397,15 @@ step and asks a query decoder for unseen ones. The run resumes from
 `out` and stops after `max_hours`; `model.pretrained=<out>/encoder.pt`
 starts a fine-tuning run from it.
 
+`ect_vertex` (`+experiment=cy/ectvx +chain=dect`) holds the same
+transform without a threshold grid: one token per vertex made of its
+coordinates and, per direction, the number of faces of each rank whose
+highest vertex it is (`attributed_faces`; summed over the vertices below
+a threshold they are the transform). `model.features=degree` and `none`
+are controls that use no direction. `pretrain.py objective=vertex`
+hides half of the directions of a sample and lets every vertex predict
+its counts in them.
+
 ### Node-level tasks
 
 `task.task_level=node` predicts one value per triangulation vertex:

@@ -5,7 +5,7 @@ name: ${objective}-${size}
 seed: 0
 device: cuda
 
-# masked | multires | operator
+# masked | multires | operator | vertex
 objective: multires
 # s | m | b | l: 128 / 256 / 512 / 1024 wide with 3 / 6 / 12 / 24 layers.
 size: b
@@ -28,7 +28,7 @@ resolution: 64
 radius: 8.0
 direction_seed: 0
 
-# Slot objectives.
+# Slot and vertex objectives.
 mask_ratio: 0.5
 # Coarsening factors of the visible curves (multires only), drawn per sample.
 strides: [1, 2, 4, 8]
