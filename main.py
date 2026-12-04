@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+import uuid
 
 import wandb
 from omegaconf import OmegaConf
@@ -385,7 +386,7 @@ def main(cfg: RootConfig):
         id_file = os.path.join(cfg.resume_dir, "wandb_id")
         if not os.path.exists(id_file):
             with open(id_file, "w") as f:
-                f.write(wandb.util.generate_id())
+                f.write(uuid.uuid4().hex[:8])
         with open(id_file) as f:
             run_id = f.read().strip()
 
