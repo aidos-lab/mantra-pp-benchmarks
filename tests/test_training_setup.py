@@ -136,6 +136,43 @@ def test_training_loop_saves_typed_label_mapping(tmp_path):
     assert {"val/loss", "train_eval/loss"} <= set(run.summary)
 
 
+class EpochRun(FakeRun):
+    def __init__(self):
+        self.summary = {}
+        self.epochs = []
+
+    def log(self, values):
+        self.epochs.append(values["epoch"])
+
+
+def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
+    def cfg(max_epoch, resume_dir):
+        return OmegaConf.create({
+            "checkpoint_path": str(tmp_path / "plain"),
+            "resume_dir": resume_dir,
+            "trainer": {"max_epoch": max_epoch, "early_stopping": 10, "max_hours": None, "device": "cpu", "scheduler_patience": 10,
+                        "learning_rate": 0.1, "weight_decay": 0.0},
+            "task": {"loss": {"_target_": "torch.nn.CrossEntropyLoss"}},
+        })
+
+    batch = Data(x=torch.tensor([[0.0], [1.0], [2.0]]), y=torch.tensor([0, 1, 1]))
+    torch.manual_seed(0)
+    full, _ = training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(3, None), {0: 0, 1: 1})
+
+    resume_dir = str(tmp_path / "resume")
+    torch.manual_seed(0)
+    training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(1, resume_dir), {0: 0, 1: 1})
+    # A requeued job builds a fresh model; the saved state must replace its weights.
+    torch.manual_seed(1)
+    run = EpochRun()
+    resumed, last_epoch = training_loop([batch], [batch], BatchLinear(), [], run, cfg(3, resume_dir), {0: 0, 1: 1})
+
+    assert run.epochs == [1, 2]
+    assert last_epoch == 2
+    for a, b in zip(full.state_dict().values(), resumed.state_dict().values()):
+        assert torch.equal(a, b)
+
+
 class FakeMantraDataset:
     """Stands in for MantraDataset: records kwargs, applies `transform` on access."""
 

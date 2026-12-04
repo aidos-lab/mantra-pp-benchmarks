@@ -175,18 +175,24 @@ def create_dataset(cfg):
         )
         val_dataset = CalabiYauDataset(split_type="val", **dataset_parameters)
         test_dataset = CalabiYauDataset(split_type="test", **dataset_parameters)
-        ood_datasets = {
-            f"ood_{name}": CalabiYau(
-                root=dataset_cfg.root,
-                name=cache_name(dataset_cfg),
-                version=dataset_cfg.version,
-                local_path=path,
-                pre_transform=pre_transform,
-                pre_transform_workers=dataset_cfg.pre_transform_workers,
-                transform=task_transform,
-            )
-            for name, path in dataset_cfg.ood_paths.items()
-        }
+        ood_datasets = {}
+        for name, path in dataset_cfg.ood_paths.items():
+            if dataset_cfg.ood_split:
+                # The split a run trained on the whole of this file gets.
+                ood_datasets[f"ood_{name}"] = CalabiYauDataset(
+                    split_type=dataset_cfg.ood_split,
+                    **{**dataset_parameters, "local_path": path, "limit": None},
+                )
+            else:
+                ood_datasets[f"ood_{name}"] = CalabiYau(
+                    root=dataset_cfg.root,
+                    name=cache_name(dataset_cfg),
+                    version=dataset_cfg.version,
+                    local_path=path,
+                    pre_transform=pre_transform,
+                    pre_transform_workers=dataset_cfg.pre_transform_workers,
+                    transform=task_transform,
+                )
     else:
         dataset_parameters = {
             "root": dataset_cfg.root,
@@ -372,7 +378,19 @@ def main(cfg: RootConfig):
 
     conf_dict = OmegaConf.to_container(cfg, resolve=True)
 
-    with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=conf_dict) as run:
+    # A requeued job reattaches to its W&B run; the id is written before init so a kill during init keeps it.
+    run_id = None
+    if cfg.resume_dir:
+        os.makedirs(cfg.resume_dir, exist_ok=True)
+        id_file = os.path.join(cfg.resume_dir, "wandb_id")
+        if not os.path.exists(id_file):
+            with open(id_file, "w") as f:
+                f.write(wandb.util.generate_id())
+        with open(id_file) as f:
+            run_id = f.read().strip()
+
+    with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=conf_dict,
+                    id=run_id, resume="allow" if run_id else None) as run:
         run.log({"model_parameters": count_parameters(model)})
         accuracies = init_metrics(cfg)
         last_epoch = 0
@@ -411,9 +429,26 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
     early_stopping_cnt = cfg.trainer.early_stopping
     last_val_loss = None
     last_epoch = 0
+    start_epoch = 0
 
-    checkpoint_dir = os.path.join(cfg.checkpoint_path, run.name or run.id)
+    resume_dir = cfg.get("resume_dir")
+    checkpoint_dir = resume_dir or os.path.join(cfg.checkpoint_path, run.name or run.id)
     os.makedirs(checkpoint_dir, exist_ok=True)
+    state_path = os.path.join(checkpoint_dir, "state.pt")
+    if resume_dir and os.path.exists(state_path):
+        state = torch.load(state_path, weights_only=False)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        torch.set_rng_state(state["rng"])
+        if torch.cuda.is_available() and state["cuda_rng"]:
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
+        early_stopping_cnt = state["early_stopping_cnt"]
+        last_val_loss = state["last_val_loss"]
+        best_val_metrics = state["best_val_metrics"]
+        last_epoch = state["epoch"]
+        start_epoch = state["epoch"] + 1
+        print(f"Resuming after epoch {last_epoch} from {state_path}")
 
     with open(os.path.join(checkpoint_dir, "label_to_index.json"), "w") as f:
         json.dump(
@@ -428,7 +463,7 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
 
     # Go over each epoch
     training_start = time.perf_counter()
-    for epoch in (pbar := tqdm(range(MAX_EPOCH))):
+    for epoch in (pbar := tqdm(range(start_epoch, MAX_EPOCH))):
 
         if early_stopping_cnt == 0:
             print("Early stopping...")
@@ -470,6 +505,17 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
             best_val_metrics = val_metrics
         else:
             early_stopping_cnt -= 1
+
+        if resume_dir:
+            # Write then rename, so a kill during the save leaves the previous state intact.
+            torch.save({
+                "epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(), "rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+                "early_stopping_cnt": early_stopping_cnt, "last_val_loss": last_val_loss,
+                "best_val_metrics": best_val_metrics,
+            }, state_path + ".tmp")
+            os.replace(state_path + ".tmp", state_path)
 
     # Save model with best validation
     state_dict = torch.load(os.path.join(checkpoint_dir, "best_val.pt"), weights_only=True)

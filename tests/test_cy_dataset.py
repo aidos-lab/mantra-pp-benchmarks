@@ -375,6 +375,19 @@ class TestCYHeldOutFile:
         loader = main.create_loaders(cfg, train, val, test, ood)[3]["ood_v26"]
         assert sum(batch.num_graphs for batch in loader) == 7
 
+    def test_ood_split_is_the_test_split_of_a_run_on_that_file(self, tmp_path):
+        rows = _rows(20)
+        for row in rows:
+            row["h11"] += 100
+        cfg = _cfg(tmp_path, "task=hodge_reg", ONE_SKELETON, self._held_out(tmp_path, rows), "dataset.ood_split=test")
+        ood = main.create_dataset(cfg)[3]["ood_v26"]
+
+        trained_there = tmp_path / "trained_there"
+        trained_there.mkdir()
+        test = main.create_dataset(_cfg(trained_there, "task=hodge_reg", ONE_SKELETON, rows=rows))[2]
+        assert len(ood) == 4
+        assert sorted(float(data.y) for data in ood) == sorted(float(data.y) for data in test)
+
     def test_class_missing_from_train_raises(self, tmp_path):
         rows = _rows(7)
         for row in rows:

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 
 @dataclass
@@ -72,8 +72,10 @@ class DatasetMeta:
     transform_order: List[str] = field(default_factory=list)
     # Subdivisions of the test split, see the `ood` config group.
     ood_evaluations: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    # Further parquet files evaluated whole, name -> path (cy only).
+    # Further parquet files evaluated with the trained model, name -> path (cy only).
     ood_paths: Dict[str, str] = field(default_factory=dict)
+    # Split of those files that is evaluated; None takes them whole.
+    ood_split: str | None = None
 
 @dataclass
 class ModelMeta:
@@ -105,6 +107,8 @@ class RootConfig:
     trainer: TrainerMeta
 
     checkpoint_path: str
+    # Directory kept across requeues: training state each epoch and the W&B run id. None disables resume.
+    resume_dir: Optional[str] = None
 
     train: bool = True
     ood: bool = False
