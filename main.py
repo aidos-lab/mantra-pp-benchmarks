@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+import uuid
 
 import wandb
 from omegaconf import OmegaConf
@@ -383,11 +384,13 @@ def main(cfg: RootConfig):
     if cfg.resume_dir:
         os.makedirs(cfg.resume_dir, exist_ok=True)
         id_file = os.path.join(cfg.resume_dir, "wandb_id")
-        if not os.path.exists(id_file):
+        if os.path.exists(id_file):
+            with open(id_file) as f:
+                run_id = f.read().strip()
+        if not run_id:
+            run_id = uuid.uuid4().hex[:8]
             with open(id_file, "w") as f:
-                f.write(wandb.util.generate_id())
-        with open(id_file) as f:
-            run_id = f.read().strip()
+                f.write(run_id)
 
     with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=conf_dict,
                     id=run_id, resume="allow" if run_id else None) as run:
