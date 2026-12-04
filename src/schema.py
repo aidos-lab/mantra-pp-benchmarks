@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 
 @dataclass
@@ -104,6 +104,8 @@ class RootConfig:
     trainer: TrainerMeta
 
     checkpoint_path: str
+    # Directory kept across requeues: training state each epoch and the W&B run id. None disables resume.
+    resume_dir: Optional[str] = None
 
     train: bool = True
     ood: bool = False
