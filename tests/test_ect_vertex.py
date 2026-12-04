@@ -2,7 +2,14 @@ import pytest
 import torch
 from torch_geometric.data import Batch, Data
 
-from src.models.ect_counts import attributed_faces, ect_counts, ect_counts_padded, flatten_padded, seeded_directions
+from src.models.ect_counts import (
+    attributed_faces,
+    ect_counts,
+    ect_counts_padded,
+    faces_of_simplices,
+    flatten_padded,
+    seeded_directions,
+)
 from src.models.ect_vertex import EctVertexTransformer, MaskedVertexDirections, VertexEncoder
 from src.transforms import FaceIndex
 
@@ -93,3 +100,11 @@ def test_pretrained_vertex_encoder_loads_and_can_be_frozen(tmp_path):
     assert torch.equal(model.encoder.face_embedding.weight, pretrained.encoder.face_embedding.weight)
     assert not any(p.requires_grad for p in model.encoder.parameters())
     assert all(p.requires_grad for p in model.readout.parameters())
+
+
+def test_faces_of_simplices_match_the_face_index():
+    batch = _batch()
+    derived = faces_of_simplices(batch.faces_index_4.flip(0))
+    for rank, (ours, expected) in enumerate(zip(derived, _faces(batch)), start=1):
+        as_set = lambda index: {tuple(sorted(face)) for face in index.T.tolist()}
+        assert ours.shape == expected.shape and as_set(ours) == as_set(expected), rank

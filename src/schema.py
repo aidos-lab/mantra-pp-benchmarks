@@ -16,6 +16,9 @@ class TrainerMeta:
     pin_memory: bool = True
     # Batch size of the test and OOD loaders; None uses batch_size.
     eval_batch_size: int | None = None
+    # Stop training after this many hours and test the best checkpoint, so
+    # a run that would outlast its SLURM time limit still reports.
+    max_hours: float | None = None
 
 @dataclass
 class MetricMeta:

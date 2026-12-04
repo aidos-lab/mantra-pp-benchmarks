@@ -11,7 +11,8 @@ objective: multires
 size: b
 
 data:
-  # Geometry folders: points.npy, counts.npy and faces_<rank>.npy each.
+  # Geometry folders: points.npy, counts.npy and faces_<rank>.npy or
+  # simplices.npy each; a folder of such folders stands for all of them.
   sources: []
   # Odds of drawing a batch from each source; null draws by size.
   weights: null
@@ -19,6 +20,13 @@ data:
   num_val: 5000
   # Keep the geometry on the device; false leaves it in host memory.
   on_device: true
+  # Read each batch from the files instead (a corpus larger than memory).
+  mmap: false
+  # Copy every source folder here first, e.g. ${oc.env:SLURM_TMPDIR}.
+  stage: null
+  # Points per batch: a source of padded width w gets
+  # min(batch_size, tokens_per_batch // w) polytopes; null keeps batch_size.
+  tokens_per_batch: null
 
 # Fixed grid of the slot objectives and of fine-tuning: the directions of
 # EulerCharacteristicTransform for this seed, thresholds in [-radius, radius].

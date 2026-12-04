@@ -2,9 +2,10 @@
 
     python pretrain.py objective=multires size=b data.sources=[/path/to/geometry_dir]
 
-Reads geometry folders (per source `points.npy`, `counts.npy` and
-`faces_<rank>.npy`: points and faces, padded per source), keeps them on the device and
-computes the exact per-rank ECT of every batch there, so no transform is
+Reads geometry folders (per source `points.npy`, `counts.npy` and either
+`faces_<rank>.npy` or `simplices.npy`, padded per source), keeps them on
+the device, in host memory or, with `data.mmap`, on disk, and computes the
+exact per-rank ECT of every batch on the device, so no transform is
 cached. Objectives (`src.models.ect_pretrain`):
 
 - `masked`: hide half of the direction slots, predict their curves.
@@ -26,6 +27,7 @@ reached. `<out>/encoder.pt` is what
 
 import math
 import os
+import shutil
 import signal
 import threading
 import time
@@ -38,7 +40,7 @@ import torch.nn.functional as F
 import wandb
 from omegaconf import OmegaConf
 
-from src.models.ect_counts import ect_counts_padded, flatten_padded
+from src.models.ect_counts import ect_counts_padded, faces_of_simplices, flatten_padded
 from src.models.ect_pretrain import EctEncoder, MaskedDirections, QueryReconstruction
 from src.models.ect_vertex import MaskedVertexDirections, VertexEncoder
 
@@ -49,29 +51,84 @@ class Source:
     """One geometry folder; `num_val` polytopes, drawn with a fixed seed, are held out.
 
     The files are not shuffled (the h12 < 10 file starts with its
-    smallest polytopes), so the first rows would not be a fair sample.
+    smallest polytopes), so the first rows would not be a fair sample. A
+    folder with `simplices.npy` instead of the faces is read by the vertex
+    objective only; the lower faces are derived per batch on the device.
+
+    Parameters
+    ----------
+    path : str
+        Geometry folder of `cluster/make_pretrain_geometry.py`.
+    num_val : int
+        Held-out polytopes, at most a tenth of the folder.
+    device : torch.device
+        Where the batches go.
+    on_device : bool
+        Keep the arrays on `device`; otherwise in host memory.
+    mmap : bool
+        Read the rows of each batch from disk instead (a corpus larger
+        than the host memory); overrides `on_device`.
+    stage : str or None
+        Copy the folder here first, e.g. a node-local disk.
     """
 
-    def __init__(self, path: str, num_val: int, device: torch.device, on_device: bool):
+    def __init__(
+        self, path: str, num_val: int, device: torch.device, on_device: bool, mmap: bool = False, stage: str | None = None
+    ):
         folder = Path(path)
-        store = device if on_device else torch.device("cpu")
-        load = lambda name: torch.from_numpy(np.load(folder / f"{name}.npy")).to(store)
+        if stage:
+            folder = staged(folder, Path(stage))
         self.name = folder.name
         self.device = device
+        self.simplices = (folder / "simplices.npy").exists()
+        store = device if on_device else torch.device("cpu")
+        if mmap:
+            load = lambda name: np.load(folder / f"{name}.npy", mmap_mode="r")
+        else:
+            load = lambda name: torch.from_numpy(np.load(folder / f"{name}.npy")).to(store)
+        self.mmap = mmap
         self.points = load("points")
-        self.counts = load("counts")
-        self.faces = [load(f"faces_{rank}") for rank in range(1, NUM_FACE_RANKS + 1)]
+        self.counts = torch.from_numpy(np.load(folder / "counts.npy"))
+        self.faces = [load("simplices")] if self.simplices else [load(f"faces_{rank}") for rank in range(1, NUM_FACE_RANKS + 1)]
         order = torch.randperm(len(self.points), generator=torch.Generator().manual_seed(0))
         num_val = min(num_val, len(order) // 10)
         self.val_index, self.train_index = order[:num_val], order[num_val:]
+        self.width = self.points.shape[1]
+        self.batch_size = self.eval_batch_size = None
 
     def __len__(self) -> int:
         return len(self.points)
 
     def batch(self, index: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor], torch.Tensor]:
-        index = index.to(self.points.device)
-        move = lambda tensor: tensor[index].to(self.device, non_blocking=True)
-        return move(self.points).float(), [move(f).long() for f in self.faces], move(self.counts).long()
+        """Padded points, faces (or simplices) and counts of the rows `index`."""
+        if self.mmap:
+            # Sorted rows read the memory map in file order.
+            index = index.sort().values
+            rows = index.numpy()
+            move = lambda array: torch.from_numpy(np.ascontiguousarray(array[rows])).to(self.device, non_blocking=True)
+        else:
+            stored = index.to(self.points.device)
+            move = lambda tensor: tensor[stored].to(self.device, non_blocking=True)
+        counts = self.counts[index].to(self.device)
+        return move(self.points).float(), [move(f).long() for f in self.faces], counts.long()
+
+    def flat(self, index: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor], int]:
+        """Coordinates, sample index and faces of every rank of the rows `index`, as `ect_counts` reads them."""
+        x, batch_index, faces = flatten_padded(*self.batch(index))
+        if self.simplices:
+            faces = faces_of_simplices(faces[0])
+        return x, batch_index, faces, len(index)
+
+
+def staged(folder: Path, stage: Path) -> Path:
+    """`folder` copied into `stage` unless a complete copy is there (a requeued job may land on another node)."""
+    target = stage / folder.name
+    if not target.exists():
+        partial = stage / f"{folder.name}.partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        shutil.copytree(folder, partial)
+        partial.rename(target)
+    return target
 
 
 def build_model(cfg) -> torch.nn.Module:
@@ -94,17 +151,21 @@ def grid(num: int, radius: float, device: torch.device) -> torch.Tensor:
     return (torch.rand(num, device=device) * 2 * radius - radius).sort().values
 
 
-def losses(model: torch.nn.Module, geometry: tuple, cfg, autocast, setting: tuple | None = None) -> dict[str, torch.Tensor]:
-    """Loss of one batch and its reference values.
+def losses(
+    model: torch.nn.Module, source: Source, index: torch.Tensor, cfg, autocast, setting: tuple | None = None
+) -> dict[str, torch.Tensor]:
+    """Loss of the rows `index` of `source` and its reference values.
 
     `setting` fixes the operator's (visible directions, input thresholds,
     query thresholds); training draws it from `cfg.operator`.
     """
-    points, faces, counts = geometry
     if cfg.objective == "vertex":
-        x, batch_index, flat = flatten_padded(points, faces, counts)
+        x, batch_index, faces, num_graphs = source.flat(index)
         with autocast():
-            return model(x, batch_index, flat, len(points), cfg.mask_ratio)
+            return model(x, batch_index, faces, num_graphs, cfg.mask_ratio)
+    if source.simplices:
+        raise ValueError(f"{source.name} stores simplices only, which objective {cfg.objective} cannot read")
+    points, faces, counts = source.batch(index)
     encoder = model.encoder
     if cfg.objective != "operator":
         image = ect_counts_padded(points, faces, counts, encoder.directions, encoder.thresholds)
@@ -138,11 +199,11 @@ def evaluate(model: torch.nn.Module, sources: list[Source], cfg, autocast) -> di
     if cfg.objective == "operator":
         settings = {f"/{name}": tuple(setting) for name, setting in cfg.operator.tests.items()}
     scores: dict[str, float] = {}
-    for source in sources:
+    for source in filter(lambda s: len(s.val_index), sources):
         for suffix, setting in settings.items():
             parts = [
-                losses(model, source.batch(index), cfg, autocast, setting)
-                for index in source.val_index.split(cfg.eval_batch_size)
+                losses(model, source, index, cfg, autocast, setting)
+                for index in source.val_index.split(source.eval_batch_size)
             ]
             for key in parts[0]:
                 scores[f"val/{source.name}{suffix}/{key}"] = float(np.mean([p[key].item() for p in parts]))
@@ -168,12 +229,23 @@ def main(cfg) -> None:
         torch.backends.cudnn.allow_tf32 = True
     autocast = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=bool(cfg.amp) and cuda)
 
-    sources = [Source(path, cfg.data.num_val, device, cfg.data.on_device) for path in cfg.data.sources]
+    # A folder without points.npy stands for its subfolders, e.g. the size buckets of a corpus.
+    paths = [
+        folder
+        for path in map(Path, cfg.data.sources)
+        for folder in ([path] if (path / "points.npy").exists() else sorted(p for p in path.iterdir() if p.is_dir()))
+    ]
+    sources = [Source(str(path), cfg.data.num_val, device, cfg.data.on_device, cfg.data.mmap, cfg.data.stage) for path in paths]
+    tokens = cfg.data.tokens_per_batch
+    for source in sources:
+        per_batch = tokens // source.width if tokens else cfg.batch_size
+        source.batch_size = max(1, min(cfg.batch_size, per_batch))
+        source.eval_batch_size = max(1, min(cfg.eval_batch_size, per_batch))
     weights = cfg.data.weights or [len(s.train_index) for s in sources]
     if len(weights) != len(sources):
         raise ValueError(f"data.weights has {len(weights)} entries for {len(sources)} sources")
     weights = torch.tensor(list(weights), dtype=torch.float)
-    print({s.name: len(s) for s in sources}, flush=True)
+    print({s.name: (len(s), s.batch_size) for s in sources}, flush=True)
 
     model = build_model(cfg).to(device)
     optimiser = torch.optim.AdamW(
@@ -219,16 +291,16 @@ def main(cfg) -> None:
     model.train()
     while step < cfg.max_steps:
         source = sources[torch.multinomial(weights, 1).item()]
-        index = source.train_index[torch.randint(len(source.train_index), (cfg.batch_size,))]
+        index = source.train_index[torch.randint(len(source.train_index), (source.batch_size,))]
         for group in optimiser.param_groups:
             group["lr"] = learning_rate(step)
-        loss = losses(trained, source.batch(index), cfg, autocast)["loss"]
+        loss = losses(trained, source, index, cfg, autocast)["loss"]
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
         optimiser.step()
         step += 1
-        samples_since_log += cfg.batch_size
+        samples_since_log += len(index)
 
         if step % cfg.log_every == 0:
             row = {

@@ -111,6 +111,7 @@ def test_training_loop_saves_typed_label_mapping(tmp_path):
             "trainer": {
                 "max_epoch": 1,
                 "early_stopping": 1,
+                "max_hours": None,
                 "device": "cpu",
                 "scheduler_patience": 10,
                 "learning_rate": 0.01,

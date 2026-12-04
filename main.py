@@ -427,10 +427,14 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
         f.write(OmegaConf.to_yaml(cfg))
 
     # Go over each epoch
+    training_start = time.perf_counter()
     for epoch in (pbar := tqdm(range(MAX_EPOCH))):
 
         if early_stopping_cnt == 0:
             print("Early stopping...")
+            break
+        if cfg.trainer.max_hours and time.perf_counter() - training_start > 3600 * cfg.trainer.max_hours:
+            print(f"Stopping after {cfg.trainer.max_hours} hours...")
             break
 
         last_epoch = epoch
