@@ -18,6 +18,9 @@ class TrainerMeta:
     eval_batch_size: int | None = None
     # Max polytope points in batch; replaces batch sizes when set.
     points_per_batch: int | None = None
+    # Stop training after this many hours and test the best checkpoint, so
+    # a run that would outlast its SLURM time limit still reports.
+    max_hours: float | None = None
 
 @dataclass
 class MetricMeta:

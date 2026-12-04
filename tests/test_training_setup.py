@@ -114,6 +114,7 @@ def test_training_loop_saves_typed_label_mapping(tmp_path):
             "trainer": {
                 "max_epoch": 1,
                 "early_stopping": 1,
+                "max_hours": None,
                 "device": "cpu",
                 "scheduler_patience": 10,
                 "learning_rate": 0.01,
@@ -161,7 +162,7 @@ def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
             "checkpoint_path": str(tmp_path / "plain"),
             "resume_dir": resume_dir,
             "trainer": {"max_epoch": max_epoch, "early_stopping": 10, "device": "cpu", "scheduler_patience": 10,
-                        "learning_rate": 0.1, "weight_decay": 0.0},
+                        "learning_rate": 0.1, "weight_decay": 0.0, "max_hours": None},
             "task": {"loss": {"_target_": "torch.nn.CrossEntropyLoss"}},
         })
 

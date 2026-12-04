@@ -13,6 +13,8 @@ A dataset then stores points and faces (about 1.5 kB per polytope with
 thresholds).
 """
 
+from itertools import combinations
+
 import numpy as np
 import torch
 
@@ -165,3 +167,28 @@ def flatten_padded(
         for rank, index in enumerate(faces, start=1)
     ]
     return points[present], present.nonzero()[:, 0], flat
+
+
+def faces_of_simplices(simplices: torch.Tensor) -> list[torch.Tensor]:
+    """Faces of the ranks 1 to 4 of a flat batch of 4-simplices, as `flatten_padded` returns them.
+
+    A geometry folder can then store the simplices alone, a fifth of the
+    bytes of all faces (`pretrain.Source`).
+
+    Parameters
+    ----------
+    simplices : torch.Tensor
+        `(5, num_simplices)` vertex indices into the flat batch.
+
+    Returns
+    -------
+    list of torch.Tensor
+        Per rank, the distinct faces as `(rank + 1, num_faces)`.
+    """
+    cells = simplices.T.sort(1).values
+    size = cells.shape[1]
+    faces = []
+    for rank in range(1, size - 1):
+        columns = torch.tensor(list(combinations(range(size), rank + 1)), device=cells.device)
+        faces.append(cells[:, columns].reshape(-1, rank + 1).unique(dim=0).T)
+    return faces + [cells.T]
