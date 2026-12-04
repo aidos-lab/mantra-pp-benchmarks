@@ -77,7 +77,8 @@ def ball_groups(
     if not full.any():
         return row, col
     # More than `cap` points lie within `r`, so the nearest `cap` do too.
-    near_row, near_col = knn(p, centres[full], cap, b, b_centres[full])
+    # Sets without a full group are missing from `b_centres[full]`; PyG counts the sets per argument unless told.
+    near_row, near_col = knn(p, centres[full], cap, b, b_centres[full], batch_size=int(b[-1]) + 1)
     keep = ~full[row]
     return (
         torch.cat([row[keep], full.nonzero().squeeze(1)[near_row]]),
