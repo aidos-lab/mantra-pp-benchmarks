@@ -22,7 +22,9 @@ stops cleanly after `max_hours` or on SIGTERM (a preempted or cancelled
 SLURM job), so a job can be resubmitted or requeued until `max_steps` is
 reached. `<out>/encoder.pt` is what
 `src.models.ect_transformer.EctTransformer` loads, or
-`src.models.ect_vertex.EctVertexTransformer` for `vertex`.
+`src.models.ect_vertex.EctVertexTransformer` for `vertex`;
+`<out>/encoder_best.pt` is the encoder at the lowest held-out loss, averaged
+over the sources.
 """
 
 import math
@@ -260,12 +262,13 @@ def main(cfg) -> None:
 
     out = Path(cfg.out)
     out.mkdir(parents=True, exist_ok=True)
-    step, run_id, hours_before = 0, None, 0.0
+    step, run_id, hours_before, best = 0, None, 0.0, math.inf
     if (out / "last.pt").exists():
         state = torch.load(out / "last.pt", map_location=device, weights_only=False)
         model.load_state_dict(state["model"])
         optimiser.load_state_dict(state["optimiser"])
         step, run_id, hours_before = state["step"], state["run_id"], state["hours"]
+        best = state.get("best", math.inf)
         print(f"resumed at step {step}", flush=True)
     trained = torch.compile(model) if cfg.compile else model
 
@@ -281,7 +284,7 @@ def main(cfg) -> None:
 
     def checkpoint() -> None:
         hours = hours_before + (time.time() - start) / 3600
-        save(out / "last.pt", {"model": model.state_dict(), "optimiser": optimiser.state_dict(), "step": step, "run_id": run.id, "hours": hours})
+        save(out / "last.pt", {"model": model.state_dict(), "optimiser": optimiser.state_dict(), "step": step, "run_id": run.id, "hours": hours, "best": best})
         save(out / "encoder.pt", {"encoder": model.encoder.state_dict(), "config": OmegaConf.to_container(cfg), "step": step})
 
     terminated = threading.Event()
@@ -313,7 +316,12 @@ def main(cfg) -> None:
                 row["train/gpu_gb"] = torch.cuda.max_memory_allocated() / 2**30
             last_log, samples_since_log = time.time(), 0
             if step % cfg.eval_every == 0:
-                row |= evaluate(model, sources, cfg, autocast)
+                scores = evaluate(model, sources, cfg, autocast)
+                row |= scores
+                held_out = [value for key, value in scores.items() if key.endswith("/loss")]
+                if held_out and np.mean(held_out) < best:
+                    best = float(np.mean(held_out))
+                    save(out / "encoder_best.pt", {"encoder": model.encoder.state_dict(), "config": OmegaConf.to_container(cfg), "step": step, "val_loss": best})
             run.log(row, step=step)
             print(f"step {step}  " + "  ".join(f"{k} {v:.4g}" for k, v in row.items()), flush=True)
             if not math.isfinite(row["train/loss"]):
