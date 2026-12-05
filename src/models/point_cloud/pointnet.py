@@ -173,7 +173,8 @@ class PointNetPP(nn.Module):
         self.final_linear = head(h, out_channels, head_layers)
 
     def forward(self, batch) -> torch.Tensor:
-        p, b = batch.x[:, : self.pos_channels], batch.batch
+        # pyg-lib's CUDA fps rejects a column slice ("src must be contiguous").
+        p, b = batch.x[:, : self.pos_channels].contiguous(), batch.batch
         x = batch.x[:, self.pos_channels :] if self.pos_channels < batch.x.shape[1] else None
         levels = [(batch.x, p, b)]
         sa_levels = zip(self.sa_ratios, self.sa_radii, self.sa_convs)
