@@ -9,3 +9,5 @@ dropout: 0.0
 pool_method: mean
 task_level: graph # Get from task
 head_layers: 0
+# Rank cap of a hasse chain: typed weights per boundary map and rank.
+max_rank: null
