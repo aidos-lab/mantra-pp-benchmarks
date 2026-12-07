@@ -2,7 +2,7 @@ _target_: mantra.transforms.SelectAttributes
 
 # What stays in the cache: the inputs of the graph and point-set models,
 # the task targets and what baseline.py reads. Absent keys are ignored;
-# simplicial and ECT chains use the _sc and _ect variants.
+# simplicial chains use the _sc variant.
 keep_keys:
   - x
   - edge_index

@@ -178,7 +178,7 @@ Key Hydra groups:
 
 | Group                                         | Options                                                                                             |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `model`                                       | `gcn`, `mlp`, `residual_gated_gcn`, `graphormer`, `gin`, `deepsets`, `pointnetpp`, `san`, `san_tmx`, `cwn`, `sccnn`, `ect_vit`, `inv_feature_mlp` |
+| `model`                                       | `gcn`, `mlp`, `residual_gated_gcn`, `graphormer`, `gin`, `deepsets`, `pointnetpp`, `san`, `san_tmx`, `cwn`, `sccnn`, `inv_feature_mlp` |
 | `representation@dataset.transform.representation` | `dual_graph`, `one_skeleton`, `hasse_diagram`, `levi_graph`, `incidence_sc`, `adjacency_sc`, `up_/down_/hodge_laplacian_sc` |
 | `transform@dataset.transform.embedding`       | `random_walk_pe`, `moment_curve_embedding`, `random_features`, `degree`, `effective_resistance`, `er_stats` |
 | `task`                                       | `name`, `orientability`, `betti_numbers`; Calabi-Yau: `hodge_reg`, `hodge_class`, `chern_node`     |
@@ -279,9 +279,8 @@ only its `keep_keys`: the graph inputs, the task targets and what
 per-triangle intersection numbers for the triangle task, so every cy
 parquet needs the `intersection_numbers` column and any
 `dataset.transform_order` you pass must end with `kappa,
-select_attributes`. Simplicial and ECT chains select their own keep
-lists with `transform@dataset.transform.select_attributes=select_attributes_sc`
-or `=select_attributes_ect`, as the ECT example below does. Simplicial
+select_attributes`. Simplicial chains select their own keep
+list with `transform@dataset.transform.select_attributes=select_attributes_sc`. Simplicial
 chains also add `+transform@dataset.transform.scale=scale_operators`
 before `kappa`: it divides every Laplacian and adjacency operator by
 its largest absolute row sum, without which the SCCNN's Chebyshev
@@ -324,32 +323,6 @@ vertex matrix of the polytope; `+transform@dataset.transform.hull=hull_vertices`
 marks the hull vertices among the lattice points and
 `model.point_mask=hull_mask` restricts the model to them (`hull` goes
 before `select_features` in `transform_order`).
-
-### Euler characteristic transform
-
-`ect_vit` reads only `batch.ect`, written by the mantra
-`EulerCharacteristicTransform`: per seeded direction, the Euler
-characteristic of the sublevel subcomplex at `resolution` thresholds,
-of the `max_rank`-skeleton or of every face. Every direction's curve is
-a token of a small pre-norm transformer; `main.py` standardises the
-curves with train-split statistics (`feature_stats`), without which the
-raw counts make the model collapse on validation. The transform reads
-the coordinates, so it must precede `select_features` in the order:
-
-```bash
-python main.py dataset=cy dataset.local_path=/path/to/manifolds.parquet task=hodge_class \
-    model=ect_vit '~dataset.transform.representation' '~dataset.transform.embedding' \
-    +transform@dataset.transform.ect=ect dataset.transform.select_features.src=coords \
-    'dataset.transform_order=[ect,select_features,kappa,select_attributes]' \
-    transform@dataset.transform.select_attributes=select_attributes_ect
-```
-
-Every top simplex of a Calabi-Yau triangulation contains the origin, so
-the ECT of the full complex is only the support function of the
-polytope; `dataset.transform.ect.per_rank=true` keeps the face count of
-every rank instead (`model.num_ranks=max_rank+1`), which is strictly
-more informative. At node level the lattice points join the token
-sequence and are predicted one by one.
 
 Read the Hodge results with the counting shortcut in mind: for a
 favorable polytope `h11_cy` (the `h12` column in the Kreuzer-Skarke

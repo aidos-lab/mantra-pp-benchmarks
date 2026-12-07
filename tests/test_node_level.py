@@ -13,7 +13,6 @@ from torch_geometric.utils import scatter
 
 import main
 from src.metrics.regression import RoundedAccuracy
-from src.models.ect_vit import ECTViT
 from src.models.graph.gcn import GCN
 from src.models.graph.gin import GIN
 from src.models.utils import target_rows
@@ -304,8 +303,7 @@ class TestTriangleHeads:
         lambda: DeepSets(4, hidden_channels=8, n_layers=1, task_level="triangle"),
         lambda: PointNetPP(4, hidden_channels=8, sa_ratios=[0.5], sa_radii=[4.0], task_level="triangle"),
         lambda: InvariantFeatureMLP(4, 1, max_points=6, hidden_channels=8, task_level="triangle"),
-        lambda: ECTViT(4, 1, 8, 6, hidden_channels=8, n_layers=1, task_level="triangle"),
-    ], ids=["deepsets", "pointnetpp", "inv_feature_mlp", "ect_vit"])
+    ], ids=["deepsets", "pointnetpp", "inv_feature_mlp"])
     def test_point_models_emit_one_symmetric_row_per_triangle(self, build):
         torch.manual_seed(0)
         model = build()
@@ -351,8 +349,6 @@ class TestTriangleHeads:
         (lambda: PointNetPP(4, hidden_channels=8, sa_ratios=[0.5], sa_radii=[4.0], task_level="triangle",
                             head_layers=2),
          lambda: Batch.from_data_list(_point_sets()), lambda m: m.final_linear, 3),
-        (lambda: ECTViT(4, 1, 8, 6, hidden_channels=8, n_layers=1, task_level="triangle", head_layers=2),
-         lambda: Batch.from_data_list(_point_sets()), lambda m: m.readout, 3),
         (lambda: InvariantFeatureMLP(4, 1, max_points=6, hidden_channels=8, task_level="triangle",
                                      head_layers=2),
          lambda: Batch.from_data_list(_point_sets()), lambda m: m.decoder[-1], 3),
@@ -363,7 +359,7 @@ class TestTriangleHeads:
                        task_level="triangle", head_layers=2, conv_order=1, sc_order=2),
          _sccnn_batch, lambda m: m.triangle_readout, 2),
     ], ids=["gcn", "gin", "residual_gated_gcn", "mlp", "graphormer", "deepsets", "pointnetpp",
-            "ect_vit", "inv_feature_mlp", "cwn", "sccnn"])
+            "inv_feature_mlp", "cwn", "sccnn"])
     def test_every_model_takes_head_layers(self, build, batch, readout, rows):
         """`head_layers=2` turns the readout into an MLP before the linear layer."""
         torch.manual_seed(0)
