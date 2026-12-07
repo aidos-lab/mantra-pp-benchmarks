@@ -456,6 +456,10 @@ triangular 2-faces, present in every phase, are left out. The readout
 sums the three vertex rows of each candidate (`task_level=candidate`),
 for the simplicial models too, since an absent triangle has no cell.
 
+`representation=hasse_diagram` with `max_rank` (mantra `cy-hasse-ranks`)
+keeps the simplices up to that rank, vertex nodes first; one model on
+ranks 1 to 4 is the direct test of what each rank adds.
+
 ## Evaluating subdivisions in the training run
 
 The `ood` config group lists subdivisions of the test split that are
