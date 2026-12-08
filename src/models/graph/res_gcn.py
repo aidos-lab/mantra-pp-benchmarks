@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from pydantic import BaseModel
 from torch import nn
 
-from src.models.utils import pool
+from src.models.utils import head, pool, target_rows
 
 
 class ResidualGatedGCNConfig(BaseModel):
@@ -42,10 +42,10 @@ class ResidualGatedGCNLayer(nn.Module):
         src, dst = edge_index
         h_in = x
 
-        src_feat = x[src]
-        dst_feat = x[dst]
-        gates = torch.sigmoid(self.gate_src(src_feat) + self.gate_dst(dst_feat))
-        messages = gates * self.msg_lin(src_feat)
+        # The linear maps act row by row, so they run on the nodes before
+        # the gather: same values, fewer edge-sized tensors kept for backward.
+        gates = torch.sigmoid(self.gate_src(x)[src] + self.gate_dst(x)[dst])
+        messages = gates * self.msg_lin(x)[src]
 
         aggregated = x.new_zeros((x.size(0), messages.size(1)))
         aggregated.scatter_add_(0, dst.unsqueeze(-1).expand_as(messages), messages)
@@ -71,6 +71,7 @@ class ResidualGatedGCN(nn.Module):
         dropout: float = 0.5,
         pool_method: str = "mean",
         task_level: str = "graph",
+        head_layers: int = 0,
     ):
         super().__init__()
         self.pool_method = pool_method
@@ -89,9 +90,7 @@ class ResidualGatedGCN(nn.Module):
                 for _ in range(n_layers)
             ]
         )
-        self.final_linear = nn.Linear(
-            hidden_channels, out_channels
-        )
+        self.final_linear = head(hidden_channels, out_channels, head_layers)
         self.dropout = dropout
 
     def forward(self, batch):
@@ -99,9 +98,10 @@ class ResidualGatedGCN(nn.Module):
         x = self.input_proj(x)
         for layer in self.hidden_layers:
             x = layer(x, edge_index)
-        # Node-level tasks keep one embedding per node
         if self.task_level == "graph":
             x = pool(x, batch_idx, self.pool_method)
+        else:
+            x = target_rows(x, batch, self.task_level)
         x = F.dropout(x, p=self.dropout, training=self.training)
         x = self.final_linear(x)
         return x

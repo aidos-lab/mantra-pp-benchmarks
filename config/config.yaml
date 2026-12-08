@@ -15,4 +15,5 @@ train: True
 torch_seed: 42
 compile: True
 checkpoint_path: checkpoints
+resume_dir: null
 save_checkpoints: False

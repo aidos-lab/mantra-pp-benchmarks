@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 
 @dataclass
@@ -11,8 +11,11 @@ class TrainerMeta:
     early_stopping: int
     batch_size: int
     device: str
+    scheduler_patience: int = 10
     num_workers: int = 0
     pin_memory: bool = True
+    # Batch size of the test and OOD loaders; None uses batch_size.
+    eval_batch_size: int | None = None
 
 @dataclass
 class MetricMeta:
@@ -28,7 +31,8 @@ class TaskMeta:
     loss: LossMeta
     target: str
     task_type: str
-    # 'graph': one target per sample; 'node': one target per vertex.
+    # 'graph': one target per sample; 'node': one per vertex; 'triangle': one
+    # per boundary triangle; 'candidate': one per candidate triangle of the 2-faces.
     task_level: str = "graph"
     metrics: Dict[str, MetricMeta] = field(default_factory=dict)
 
@@ -54,12 +58,23 @@ class DatasetMeta:
     use_stratified: bool = True
     # Attribute whose values stratify / filter the splits (cy only).
     label_source: str | None = None
+    # Attribute whose value groups samples that must share a split, e.g.
+    # `polytope_id` for the phases of one polytope (cy only).
+    group_by: str | None = None
+    # Processes building the cy cache; None uses every available CPU.
+    pre_transform_workers: int | None = None
 
     seed: int = 42
     transform: Dict[str, TransformMeta] = field(default_factory=dict)
     transform_order: List[str] = field(default_factory=list)
     # Subdivisions of the test split, see the `ood` config group.
     ood_evaluations: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # Further parquet files evaluated with the trained model, name -> path (cy only).
+    ood_paths: Dict[str, str] = field(default_factory=dict)
+    # Split of those files that is evaluated; None takes them whole.
+    ood_split: str | None = None
+    # Attributes by whose values the test split is also scored, prefix -> attribute (cy only).
+    test_by: Dict[str, str] = field(default_factory=dict)
 
 @dataclass
 class ModelMeta:
@@ -73,6 +88,8 @@ class ModelMeta:
     dropout: float = 0.2
     pool_method: str = "mean"
     task_level: str = "graph"
+    # Hidden layers of the readout after pooling or the triangle sum; 0 is a linear layer.
+    head_layers: int = 0
 
 @dataclass
 class LoggerMeta:
@@ -89,6 +106,8 @@ class RootConfig:
     trainer: TrainerMeta
 
     checkpoint_path: str
+    # Directory kept across requeues: training state each epoch and the W&B run id. None disables resume.
+    resume_dir: Optional[str] = None
 
     train: bool = True
     ood: bool = False

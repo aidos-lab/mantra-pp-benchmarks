@@ -1,6 +1,8 @@
 import hashlib
 import json
+import subprocess
 import time
+import uuid
 
 import wandb
 from omegaconf import OmegaConf
@@ -8,6 +10,7 @@ from omegaconf import OmegaConf
 import hydra
 from hydra.core.config_store import ConfigStore
 
+import mantra
 import torch
 import os
 from torch.utils.data import DataLoader
@@ -15,7 +18,7 @@ from torch_geometric.loader import DataLoader as PyGDataLoader
 from torch_geometric.transforms import Compose
 
 
-from mantra.datasets import MantraDataset, CalabiYauDataset
+from mantra.datasets import CalabiYau, MantraDataset, CalabiYauDataset
 from mantra.representations.internal import SimplexTrie
 from mantra.representations.internal.simplex_trie import SimplexNode
 from mantra.transforms.task_transforms import (
@@ -53,8 +56,9 @@ def task_to_transform(cfg):
 
     The MANTRA tasks are keyed by name. Every other task reads the raw
     attribute `task.target`; classification stores the raw value, which
-    `create_dataset` remaps over the train split. `task.task_level=node`
-    selects the per-vertex variants.
+    `create_dataset` remaps over the train split. `task.task_level=node`,
+    `triangle` or `candidate` selects the per-simplex variants, which read
+    one value per vertex, per triangle or per candidate triangle.
     """
     task_level = cfg.task.task_level
 
@@ -70,23 +74,36 @@ def task_to_transform(cfg):
         else:
             raise ValueError("Invalid dimension")
     elif cfg.task.task_type == "regression":
-        if task_level == "node":
+        if task_level in ("node", "triangle", "candidate"):
             return AttributeToNodeRegressionTransform(cfg.task.target)
         return AttributeToRegressionTransform(cfg.task.target)
     elif cfg.task.task_type == "classification":
-        if task_level == "node":
+        if task_level in ("node", "triangle", "candidate"):
             return AttributeToNodeClassTransform(cfg.task.target, None)
         return AttributeToClassTransform(cfg.task.target, None)
     else:
         raise ValueError("Invalid task")
 
 
+def mantra_commit() -> str:
+    """Commit of the mantra checkout a run imports, `-dirty` with local changes.
+
+    mantra is an editable path dependency, so no lock file records its
+    code. Empty when mantra is not installed from a git checkout.
+    """
+    root = os.path.dirname(os.path.dirname(mantra.__file__))
+    if not os.path.exists(os.path.join(root, ".git")):
+        return ""
+    describe = ["git", "-C", root, "describe", "--always", "--dirty", "--abbrev=40", "--exclude", "*"]
+    return subprocess.run(describe, capture_output=True, text=True).stdout.strip()
+
+
 def cache_name(dataset_cfg):
     """Name of the cached variant: a hash of its transform config.
 
-    `MantraDataset` keys its processed directory on this name, so a root
-    can hold several transform stacks side by side and a changed stack
-    never reads a stale cache.
+    `MantraDataset` and `CalabiYau` key their processed directory on this
+    name, so a root can hold several transform stacks side by side and a
+    changed stack never reads a stale cache.
     """
     chain = OmegaConf.to_container(dataset_cfg.transform, resolve=True)
     order = list(dataset_cfg.transform_order)
@@ -116,8 +133,10 @@ def create_dataset(cfg):
     `ood` config group fills the table, and it is empty by default.
     `dataset.reload` rebuilds the splits once and every OOD split of the
     run.
-    The `cy` dataset uses the same cache layout through `CalabiYauDataset`
-    and has no OOD splits.
+    The `cy` dataset uses the same cache layout through `CalabiYauDataset`;
+    its OOD splits are the parquet files of `dataset.ood_paths`, each
+    evaluated whole. `dataset.test_by` adds the test split by the values
+    of an attribute, named `<prefix><value>`.
 
     Returns
     -------
@@ -147,26 +166,54 @@ def create_dataset(cfg):
     split = dataset_cfg.train_parameters.split
 
     if is_cy:
+        pre_transform = Compose(transforms)
         dataset_parameters = {
             "root": dataset_cfg.root,
+            "name": cache_name(dataset_cfg),
             "version": dataset_cfg.version,
             "local_path": dataset_cfg.local_path,
             "limit": dataset_cfg.limit,
-            "force_reload": dataset_cfg.reload,
             "seed": dataset_cfg.seed,
             "split_proportions": [split.train, split.val, split.test],
             "stratified": dataset_cfg.use_stratified,
             "label_source": dataset_cfg.label_source,
             "min_sample_per_class": dataset_cfg.min_sample_per_class,
-            "transform": Compose([task_transform, *transforms]),
+            "pre_transform": pre_transform,
+            "pre_transform_workers": dataset_cfg.pre_transform_workers,
+            "transform": task_transform,
         }
 
-        train_dataset = CalabiYauDataset(split_type="train", **dataset_parameters)
+        if dataset_cfg.group_by:  # needs mantra's grouped split (cy-experiments)
+            dataset_parameters["group_by"] = dataset_cfg.group_by
+
+        train_dataset = CalabiYauDataset(
+            split_type="train", force_reload=dataset_cfg.reload, **dataset_parameters
+        )
         val_dataset = CalabiYauDataset(split_type="val", **dataset_parameters)
         test_dataset = CalabiYauDataset(split_type="test", **dataset_parameters)
         ood_datasets = {}
+        for name, path in dataset_cfg.ood_paths.items():
+            if dataset_cfg.ood_split:
+                # The split a run trained on the whole of this file gets.
+                ood_datasets[f"ood_{name}"] = CalabiYauDataset(
+                    split_type=dataset_cfg.ood_split,
+                    **{**dataset_parameters, "local_path": path, "limit": None},
+                )
+            else:
+                ood_datasets[f"ood_{name}"] = CalabiYau(
+                    root=dataset_cfg.root,
+                    name=cache_name(dataset_cfg),
+                    version=dataset_cfg.version,
+                    local_path=path,
+                    pre_transform=pre_transform,
+                    pre_transform_workers=dataset_cfg.pre_transform_workers,
+                    transform=task_transform,
+                )
+        for prefix, key in dataset_cfg.test_by.items():
+            values = torch.tensor([int(data[key]) for data in test_dataset])
+            for value in values.unique().tolist():
+                ood_datasets[f"{prefix}{value}"] = test_dataset[values == value]
     else:
-
         dataset_parameters = {
             "root": dataset_cfg.root,
             "name": cache_name(dataset_cfg),
@@ -205,14 +252,15 @@ def create_dataset(cfg):
     if cfg.task.task_type == "classification":
         labels = sorted(_target_values(train_dataset))
         label_to_index = {label: index for index, label in enumerate(labels)}
-        unseen = (
-            _target_values(val_dataset) | _target_values(test_dataset)
-        ) - set(labels)
+        held_out = [val_dataset, test_dataset]
+        if is_cy:
+            held_out += ood_datasets.values()
+        unseen = set().union(*map(_target_values, held_out)) - set(labels)
         if unseen:
             raise ValueError(
-                f"Classes {sorted(unseen)} occur in val/test but not in "
-                "train; change dataset.seed or raise "
-                "dataset.min_sample_per_class"
+                f"Classes {sorted(unseen)} occur in val/test or an OOD file "
+                "but not in train; change dataset.seed, raise "
+                "dataset.min_sample_per_class or run the task as regression"
             )
         remap_labels = RemapLabels(label_to_index)
 
@@ -245,24 +293,47 @@ def create_loaders(cfg, train_dataset, val_dataset, test_dataset, ood_datasets=N
     val_loader = loader_cls(
         val_dataset, shuffle=False, persistent_workers=persistent_workers, **loader_kwargs
     )
-    test_loader = loader_cls(test_dataset, shuffle=False, **loader_kwargs)
+    eval_kwargs = dict(loader_kwargs)
+    if getattr(trainer_cfg, "eval_batch_size", None):
+        eval_kwargs["batch_size"] = trainer_cfg.eval_batch_size
+
+    test_loader = loader_cls(test_dataset, shuffle=False, **eval_kwargs)
     ood_loaders = {
-        name: loader_cls(dataset, shuffle=False, **loader_kwargs)
+        name: loader_cls(dataset, shuffle=False, **eval_kwargs)
         for name, dataset in (ood_datasets or {}).items()
     }
 
     return train_loader, val_loader, test_loader, ood_loaders
 
-def create_model(cfg, num_features, label_to_index):
+class RescaleOutput(torch.nn.Module):
+    """Map a model's output from standardised to target units.
+
+    The wrapped model predicts a zero-mean, unit-variance quantity;
+    `mean + std * f(x)` is what the loss and the metrics see.
+    """
+
+    def __init__(self, model, mean, std):
+        super().__init__()
+        self.model = model
+        self.register_buffer("mean", torch.tensor(float(mean)))
+        self.register_buffer("std", torch.tensor(float(std)))
+
+    def forward(self, batch):
+        return self.mean + self.std * self.model(batch)
+
+
+def create_model(cfg, num_features, label_to_index, target_mean_std=None):
+    """Instantiate the configured model; for regression, `target_mean_std`
+    of the train split rescales its output to target units."""
     cfg.model.out_channels = (
         len(label_to_index) if cfg.task.task_type == "classification" else 1
     )
 
     # Models branch on the string, so a typo must not pick a head silently.
     task_level = cfg.task.task_level
-    if task_level not in ("graph", "node"):
+    if task_level not in ("graph", "node", "triangle", "candidate"):
         raise ValueError(
-            f"task.task_level must be 'graph' or 'node', got {task_level!r}"
+            f"task.task_level must be 'graph', 'node', 'triangle' or 'candidate', got {task_level!r}"
         )
     cfg.model.task_level = task_level
 
@@ -270,6 +341,8 @@ def create_model(cfg, num_features, label_to_index):
 
     #NOTE: Model initialization
     model = hydra.utils.instantiate(cfg.model, in_channels=in_channels)
+    if target_mean_std is not None and cfg.task.task_type == "regression":
+        model = RescaleOutput(model, *target_mean_std)
     model = model.to(cfg.trainer.device)
 
     # Only compile on GPU
@@ -300,10 +373,16 @@ def main(cfg: RootConfig):
         num_features = [
             sample[f"x_{dim}"].shape[1]
             for dim in range(int(sample.dimension.item()) + 1)
+            if f"x_{dim}" in sample
         ]
 
     # ----- Model ----
-    model = create_model(cfg, num_features, label_to_index)
+    target_mean_std = None
+    if cfg.task.task_type == "regression":
+        # Raw train-split target column; one entry per vertex or triangle below graph level.
+        values = train_ds._data[cfg.task.target].reshape(-1).float()
+        target_mean_std = values.mean().item(), values.std().clamp_min(1e-6).item()
+    model = create_model(cfg, num_features, label_to_index, target_mean_std)
 
     print(f"Model parameters: {count_parameters(model)}")
 
@@ -312,8 +391,21 @@ def main(cfg: RootConfig):
         os.makedirs(cfg.checkpoint_path)
 
     conf_dict = OmegaConf.to_container(cfg, resolve=True)
+    conf_dict["mantra_commit"] = mantra_commit()
 
-    with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=conf_dict) as run:
+    # A requeued job reattaches to its W&B run; the id is written before init so a kill during init keeps it.
+    run_id = None
+    if cfg.resume_dir:
+        os.makedirs(cfg.resume_dir, exist_ok=True)
+        id_file = os.path.join(cfg.resume_dir, "wandb_id")
+        if not os.path.exists(id_file):
+            with open(id_file, "w") as f:
+                f.write(uuid.uuid4().hex[:8])
+        with open(id_file) as f:
+            run_id = f.read().strip()
+
+    with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=conf_dict,
+                    id=run_id, resume="allow" if run_id else None) as run:
         run.log({"model_parameters": count_parameters(model)})
         accuracies = init_metrics(cfg)
         last_epoch = 0
@@ -324,6 +416,7 @@ def main(cfg: RootConfig):
 
         for name, loader in ood_dls.items():
             test(model, loader, accuracies, label_to_index, run, cfg, epoch=last_epoch, split=name)
+        run.summary.update({f"{name}/size": len(loader.dataset) for name, loader in ood_dls.items()})
 
 
 def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg, label_to_index):
@@ -344,15 +437,34 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
         )
 
 
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, patience=cfg.trainer.scheduler_patience
+    )
     loss_fn = hydra.utils.instantiate(cfg.task.loss)
 
     early_stopping_cnt = cfg.trainer.early_stopping
     last_val_loss = None
     last_epoch = 0
+    start_epoch = 0
 
-    checkpoint_dir = os.path.join(cfg.checkpoint_path, run.name or run.id)
+    resume_dir = cfg.get("resume_dir")
+    checkpoint_dir = resume_dir or os.path.join(cfg.checkpoint_path, run.name or run.id)
     os.makedirs(checkpoint_dir, exist_ok=True)
+    state_path = os.path.join(checkpoint_dir, "state.pt")
+    if resume_dir and os.path.exists(state_path):
+        state = torch.load(state_path, weights_only=False)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        torch.set_rng_state(state["rng"])
+        if torch.cuda.is_available() and state["cuda_rng"]:
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
+        early_stopping_cnt = state["early_stopping_cnt"]
+        last_val_loss = state["last_val_loss"]
+        best_val_metrics = state["best_val_metrics"]
+        last_epoch = state["epoch"]
+        start_epoch = state["epoch"] + 1
+        print(f"Resuming after epoch {last_epoch} from {state_path}")
 
     with open(os.path.join(checkpoint_dir, "label_to_index.json"), "w") as f:
         json.dump(
@@ -366,7 +478,7 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
         f.write(OmegaConf.to_yaml(cfg))
 
     # Go over each epoch
-    for epoch in (pbar := tqdm(range(MAX_EPOCH))):
+    for epoch in (pbar := tqdm(range(start_epoch, MAX_EPOCH))):
 
         if early_stopping_cnt == 0:
             print("Early stopping...")
@@ -406,11 +518,26 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
         else:
             early_stopping_cnt -= 1
 
+        if resume_dir:
+            # Write then rename, so a kill during the save leaves the previous state intact.
+            torch.save({
+                "epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(), "rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+                "early_stopping_cnt": early_stopping_cnt, "last_val_loss": last_val_loss,
+                "best_val_metrics": best_val_metrics,
+            }, state_path + ".tmp")
+            os.replace(state_path + ".tmp", state_path)
+
     # Save model with best validation
     state_dict = torch.load(os.path.join(checkpoint_dir, "best_val.pt"), weights_only=True)
 
     model.load_state_dict(state_dict)
-    run.summary.update(best_val_metrics)
+    # best checkpoint on the train split in eval mode, like `val/*`.
+    train_eval_metrics = validate(
+        model, train_dataloader, loss_fn, accuracies, cfg, prefix="train_eval"
+    )
+    run.summary.update({**best_val_metrics, **train_eval_metrics})
     return model, last_epoch
 
 if __name__ == "__main__":
