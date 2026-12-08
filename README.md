@@ -217,7 +217,8 @@ The paper's runs compose three config groups on top of that:
 split seed, batch size, epochs, early stopping, scheduler patience) and
 the model's size and learning rate; `+cy/chain=<stack>` the representation
 and feature stack (`skel`, `coords`, `coordsh`, `dualc`, `levic`, `cwn`,
-`sccnn`, see `config/cy/chain/`);
+`sccnn`, `cwn_ranks` and `sccnn_ranks` for `model.max_rank` above 2, see
+`config/cy/chain/`);
 `+cy/task=<row>` the task with its split settings (`h11_class`,
 `h21_class`, `h21_reg`, `chern_node`). `deepsets_node` and
 `pointnetpp_node` are the node-level sizes of those two models, and
@@ -297,7 +298,14 @@ chains also add `+transform@dataset.transform.scale=scale_operators`
 before `kappa`: it divides every Laplacian and adjacency operator by
 its largest absolute row sum, without which the SCCNN's Chebyshev
 convolutions blow the features up by the operators' eigenvalues (up to
-14 here) at every layer.
+14 here) at every layer. Their last step,
+`+transform@dataset.transform.coo=sparse_operators_sccnn` (or `_cwn`,
+which SMCN shares) after `select_attributes`, stores the operators the
+model reads as index and value tensors and drops the other operators
+and the features above rank 2; the `_ranks` lists keep ranks 3 and 4.
+The cache then holds plain tensors that
+batch with `Batch.from_data_list`, instead of one sparse object per
+sample and operator that every loader worker copies.
 
 ### Point-set models
 

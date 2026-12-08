@@ -1,0 +1,13 @@
+_target_: src.transforms.SparseOperatorsToCOO
+
+# sparse_operators_cwn with the operators CWN reads up to rank 4, for
+# model.max_rank 3 and 4.
+keep:
+  - incidence_1
+  - incidence_2
+  - incidence_3
+  - incidence_4
+  - adjacency_1
+  - adjacency_2
+  - adjacency_3
+max_rank: 4
