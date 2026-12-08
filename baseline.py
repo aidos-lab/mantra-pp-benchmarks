@@ -18,7 +18,7 @@ import wandb
 from omegaconf import OmegaConf
 from torch import nn
 
-from main import create_dataset, create_loaders
+from main import create_dataset, create_loaders, mantra_commit
 from src.schema import RootConfig
 from src.utils.train_utils import init_metrics, test
 
@@ -156,6 +156,7 @@ def main(cfg: RootConfig):
             )
 
     config = OmegaConf.to_container(cfg, resolve=True)
+    config["mantra_commit"] = mantra_commit()
     for name, baseline in baselines.items():
         config["model"] = {"name": "baseline", "kind": name}
         with wandb.init(entity=cfg.logger.entity, project=cfg.logger.project, config=config) as run:

@@ -25,10 +25,14 @@ min_sample_per_class: null
 # (scripts/cy/make_phases_parquet.py).
 group_by: null
 
-# Parquet files evaluated whole with the trained model and logged under
+# Parquet files evaluated with the trained model and logged under
 # `ood_<name>/`, e.g. the polytopes of a vertex count left out of
 # `local_path`. Classification needs every class of them in train.
 ood_paths: {}
+# null evaluates these files whole; `test` only their test split under
+# the split settings of this run, i.e. the test set of a run trained on
+# such a file, so the two runs are scored on the same polytopes.
+ood_split: null
 
 # null uses every CPU the job may run on.
 pre_transform_workers: null
