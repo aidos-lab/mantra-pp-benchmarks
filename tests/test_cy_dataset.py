@@ -454,6 +454,21 @@ class TestCYPhases:
             expected = torch.stack([d.y.reshape(-1) for d in phases]).mean(0)
             assert pred[rows].tolist() == expected.tolist() * 2
 
+    def test_oracle_takes_the_median_of_a_graph_target(self, tmp_path):
+        import baseline
+
+        cfg = _cfg(
+            tmp_path, "task=hodge_reg", "task.target=h12", ONE_SKELETON,
+            "dataset.group_by=polytope_id", rows=_phase_rows(),
+        )
+        test = main.create_dataset(cfg)[2]
+        oracle = baseline.PhaseOracle(test, "graph")
+        for batch in main.create_loaders(cfg, test, test, test)[2]:
+            # Rows 2p and 2p + 1 hold h12 = row % 3.
+            p = batch.polytope_id
+            expected = ((2 * p) % 3 + (2 * p + 1) % 3) / 2
+            assert oracle(batch).reshape(-1).tolist() == expected.tolist()
+
 
 try:
     from mantra.transforms import CandidateTriangleIntersectionNumbers  # noqa: F401
@@ -549,3 +564,29 @@ class TestCYCandidateLevel:
         assert torch.isfinite(torch.tensor(metrics["train/loss"]))
         metrics = validate(model, val_loader, nn.MSELoss(), mae, cfg)
         assert torch.isfinite(torch.tensor(metrics["val/loss"]))
+
+
+class TestCYHasseLadder:
+    # The cone over the boundary of a tetrahedron has 5 vertices, 10
+    # edges, 10 triangles and 4 tetrahedra.
+    @pytest.mark.parametrize("max_rank, nodes", [(1, 15), (2, 25), (3, 29)])
+    def test_vertex_targets_on_the_capped_diagram(self, tmp_path, max_rank, nodes):
+        cfg = _cfg(
+            tmp_path, "task=chern_node",
+            "representation@dataset.transform.representation=hasse_diagram",
+            "dataset.transform.representation.feature_propagation=x",
+            f"dataset.transform.representation.max_rank={max_rank}",
+            "dataset.transform.representation.rank_feature=true",
+            "transform@dataset.transform.embedding=propagate_convex_comb",
+            "~transform@dataset.transform.select_features",
+            "dataset.transform_order=[embedding,representation,kappa,select_attributes]",
+            rows=_kappa_rows(),
+        )
+        train = main.create_dataset(cfg)[0]
+        for data in train:
+            assert data.x.shape == (nodes, 3 + max_rank + 1)
+            assert data.vertex_mask.tolist() == [True] * 5 + [False] * (nodes - 5)
+            assert data.x[:5, :3].tolist() == data.coords.tolist()
+            assert data.y.shape[0] == 5
+        batch = next(iter(main.create_loaders(cfg, train, train, train)[0]))
+        assert int(batch.vertex_mask.sum()) == batch.y.shape[0]
