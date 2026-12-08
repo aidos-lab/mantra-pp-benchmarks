@@ -42,10 +42,10 @@ class ResidualGatedGCNLayer(nn.Module):
         src, dst = edge_index
         h_in = x
 
-        src_feat = x[src]
-        dst_feat = x[dst]
-        gates = torch.sigmoid(self.gate_src(src_feat) + self.gate_dst(dst_feat))
-        messages = gates * self.msg_lin(src_feat)
+        # The linear maps act row by row, so they run on the nodes before
+        # the gather: same values, fewer edge-sized tensors kept for backward.
+        gates = torch.sigmoid(self.gate_src(x)[src] + self.gate_dst(x)[dst])
+        messages = gates * self.msg_lin(x)[src]
 
         aggregated = x.new_zeros((x.size(0), messages.size(1)))
         aggregated.scatter_add_(0, dst.unsqueeze(-1).expand_as(messages), messages)
