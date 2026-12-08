@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 from hydra import compose, initialize_config_dir
 
+import main
+
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
@@ -52,3 +54,19 @@ def test_command_line_overrides_win():
     )
     assert cfg.model.dropout == 0.5
     assert cfg.dataset.min_sample_per_class == 20
+
+
+SIZED = [
+    *(("nkf", "h21_reg", f"model.max_rank={rank}") for rank in range(5)),
+    *(("nkf_node", task, f"model.max_rank={rank}") for task in ("chern_node", "kappa_triangle") for rank in range(5)),
+    ("pointnetpp", "h21_reg", "model.pos_channels=4"),
+    ("pointnetpp_node", "chern_node", "model.pos_channels=4"),
+    ("pointnetpp_node", "kappa_triangle", "model.pos_channels=4"),
+]
+
+
+@pytest.mark.parametrize("experiment, task, override", SIZED)
+def test_sizes_that_depend_on_rank_or_task_stay_in_the_protocol_range(experiment, task, override):
+    cfg = _compose(experiment, "dect" if experiment.startswith("nkf") else "coords", task, override)
+    model = main.create_model(cfg, 4, {})
+    assert 400_000 <= main.count_parameters(model) <= 600_000

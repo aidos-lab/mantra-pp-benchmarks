@@ -1,0 +1,16 @@
+# @package _global_
+# Run with the dect chain; model.max_rank picks the rank of the ladder.
+# Every rank adds a form network, so the width shrinks with max_rank and
+# the model stays near 500k parameters; chern_node and kappa run nkf_node.
+defaults:
+  - /cy/experiment/base
+  - override /model: nkf
+
+# Width for max_rank 0 to 4.
+nkf_width: [394, 324, 272, 238, 220]
+
+model:
+  hidden_channels: ${oc.select:nkf_width.${model.max_rank}}
+
+trainer:
+  learning_rate: 0.001
