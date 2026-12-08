@@ -216,12 +216,14 @@ The paper's runs compose three config groups on top of that:
 `+cy/experiment=<model>` holds the protocol (`config/cy/experiment/base.yaml`:
 split seed, batch size, epochs, early stopping, scheduler patience) and
 the model's size and learning rate; `+cy/chain=<stack>` the representation
-and feature stack (`skel`, `coords`, `coordsh`, `dualc`, `levic`, `cwn`,
-`sccnn`, `cwn_ranks` and `sccnn_ranks` for `model.max_rank` above 2, see
+and feature stack (`skel`, `coords`, `coordsh`, `dualc`, `levic`,
+`hasse1` to `hasse4`, `cwn`, `sccnn`, `cwn_ranks` and `sccnn_ranks` for
+`model.max_rank` above 2, `dect`, `simp1` to `simp4`, see
 `config/cy/chain/`);
 `+cy/task=<row>` the task with its split settings (`h11_class`,
-`h21_class`, `h21_reg`, `chern_node`). `deepsets_node` and
-`pointnetpp_node` are the node-level sizes of those two models, and
+`h11_reg`, `h21_class`, `h21_reg`, `chern_node`, `kappa_triangle`,
+`kappa_candidate`). `deepsets_node`, `pointnetpp_node` and `nkf_node`
+are the node-level sizes of those models, and
 `invmlp` needs `model.max_points` for the file. Anything on the command
 line still overrides them:
 
@@ -348,6 +350,39 @@ the intersection numbers depend on the triangulation, which is where
 the gap between the point-set models and the models on the simplicial
 structure is the quantity of interest.
 
+### Rank ladders
+
+`dect` is the differentiable Euler characteristic transform with
+learnable directions (arXiv:2310.07630) and `nkf` the neural k-forms
+model (Maggs, Hacker and Rieck, ICLR 2024). Both run on the `dect`
+chain, which caches the coordinates and the simplices of every rank as
+vertex indices; `model.max_rank` (0 to 4) picks the ranks a run reads,
+so a ladder shares one cache:
+
+```bash
+python main.py +cy/experiment=dect +cy/chain=dect +cy/task=h11_class model.max_rank=2 \
+    dataset.local_path=/path/to/manifolds.parquet
+```
+
+The chains `simp1` to `simp4` give the point-set models the same
+ladder: the points are the barycentres of the simplices up to that rank
+with a one-hot of the rank. `smcn` is the Scalable Multi-Cellular
+Network (arXiv:2408.05486) and runs on the `cwn` chain.
+
+### Held-out files and requeued jobs
+
+`dataset.ood_paths={<name>: <parquet>}` evaluates further parquet files
+with the trained model and logs them under `ood_<name>/`.
+`dataset.ood_split=test` restricts each file to the test split it gets
+under the split settings of the run, so the scores compare with a run
+trained on that file. `+dataset.test_by.<prefix>=<attribute>` also
+scores the test split separately for every value of that attribute,
+under `<prefix><value>/` (`+dataset.test_by.n=polytope_vertex_count`
+logs `n24/` and so on for the vertex counts of the training file).
+With `resume_dir=<dir>` a run keeps its last
+state and its W&B run id in that directory and continues from there
+when it is started again.
+
 ### Node-level tasks
 
 `task.task_level=node` predicts one value per triangulation vertex:
@@ -410,10 +445,7 @@ already has one hidden layer in `rho` and `inv_feature_mlp` its
 `head_layers=0` is the plain linear layer, so the graph and node
 results are unchanged. About 40 % of the boundary triangles have
 intersection number 0, which is what the median baseline scores in
-rounded accuracy. The `kappa` transform with the `mask` argument and
-the boundary-only targets needs mantra's `cy-experiments` branch with
-`scripts/cy/patches/mantra-kappa-boundary.patch` applied; an older
-mantra fails at dataset construction.
+rounded accuracy.
 
 ### Several phases per polytope
 
@@ -435,8 +467,7 @@ boundary triangles tell apart and the ceiling of a phase-blind
 predictor.
 
 Training on it needs `dataset.group_by=polytope_id`, which puts all
-phases of a polytope into the same split (mantra `cy-experiments` with
-`scripts/cy/patches/mantra-group-split.patch`; `label_source` must then
+phases of a polytope into the same split (`label_source` must then
 be constant within a polytope, which the Hodge numbers are). mantra
 reads the group before the pre-transform, so training itself needs no
 extra attribute; `polytope_id` is kept in the caches only for
@@ -465,9 +496,9 @@ triangular 2-faces, present in every phase, are left out. The readout
 sums the three vertex rows of each candidate (`task_level=candidate`),
 for the simplicial models too, since an absent triangle has no cell.
 
-`representation=hasse_diagram` with `max_rank` (mantra `cy-hasse-ranks`)
-keeps the simplices up to that rank, vertex nodes first; one model on
-ranks 1 to 4 is the direct test of what each rank adds.
+`representation=hasse_diagram` with `max_rank` keeps the simplices up
+to that rank, vertex nodes first (chains `hasse1` to `hasse4`); one
+model on ranks 1 to 4 is the direct test of what each rank adds.
 
 ## Evaluating subdivisions in the training run
 
