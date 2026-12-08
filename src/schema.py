@@ -73,6 +73,8 @@ class DatasetMeta:
     ood_paths: Dict[str, str] = field(default_factory=dict)
     # Split of those files that is evaluated; None takes them whole.
     ood_split: str | None = None
+    # Attributes by whose values the test split is also scored, prefix -> attribute (cy only).
+    test_by: Dict[str, str] = field(default_factory=dict)
 
 @dataclass
 class ModelMeta:

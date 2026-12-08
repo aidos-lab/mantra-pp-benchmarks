@@ -135,7 +135,8 @@ def create_dataset(cfg):
     run.
     The `cy` dataset uses the same cache layout through `CalabiYauDataset`;
     its OOD splits are the parquet files of `dataset.ood_paths`, each
-    evaluated whole.
+    evaluated whole. `dataset.test_by` adds the test split by the values
+    of an attribute, named `<prefix><value>`.
 
     Returns
     -------
@@ -208,6 +209,10 @@ def create_dataset(cfg):
                     pre_transform_workers=dataset_cfg.pre_transform_workers,
                     transform=task_transform,
                 )
+        for prefix, key in dataset_cfg.test_by.items():
+            values = torch.tensor([int(data[key]) for data in test_dataset])
+            for value in values.unique().tolist():
+                ood_datasets[f"{prefix}{value}"] = test_dataset[values == value]
     else:
         dataset_parameters = {
             "root": dataset_cfg.root,
@@ -411,6 +416,7 @@ def main(cfg: RootConfig):
 
         for name, loader in ood_dls.items():
             test(model, loader, accuracies, label_to_index, run, cfg, epoch=last_epoch, split=name)
+        run.summary.update({f"{name}/size": len(loader.dataset) for name, loader in ood_dls.items()})
 
 
 def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg, label_to_index):

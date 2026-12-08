@@ -388,6 +388,17 @@ class TestCYHeldOutFile:
         assert len(ood) == 4
         assert sorted(float(data.y) for data in ood) == sorted(float(data.y) for data in test)
 
+    def test_test_by_scores_the_test_split_per_value(self, tmp_path):
+        cfg = _cfg(tmp_path, "task=hodge_reg", ONE_SKELETON, "+dataset.test_by.h=h12", rows=_rows(60))
+        train, val, test, groups, _ = main.create_dataset(cfg)
+
+        assert sorted(groups) == ["h0", "h1", "h2"]
+        assert sum(len(group) for group in groups.values()) == len(test)
+        for value in range(3):
+            assert {int(data.h12) for data in groups[f"h{value}"]} == {value}
+        loaders = main.create_loaders(cfg, train, val, test, groups)[3]
+        assert sum(batch.num_graphs for batch in loaders["h0"]) == len(groups["h0"])
+
     def test_class_missing_from_train_raises(self, tmp_path):
         rows = _rows(7)
         for row in rows:
