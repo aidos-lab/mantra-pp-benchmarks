@@ -1,0 +1,13 @@
+# @package _global_
+defaults:
+  - /cy/experiment/base
+  - override /model: gine
+
+model:
+  hidden_channels: 252
+  n_layers: 4
+  dropout: 0.2
+  edge_channels: 4
+
+trainer:
+  learning_rate: 0.001

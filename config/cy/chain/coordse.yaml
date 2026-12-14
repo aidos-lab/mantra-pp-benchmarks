@@ -1,0 +1,11 @@
+# @package _global_
+defaults:
+  - /transform@dataset.transform.edges: edge_vectors
+  - override /representation@dataset.transform.representation: one_skeleton
+  - override /transform@dataset.transform.embedding: null
+
+dataset:
+  transform:
+    select_features:
+      src: coords
+  transform_order: [representation, select_features, kappa, select_attributes, edges]
