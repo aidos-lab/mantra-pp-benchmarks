@@ -405,9 +405,7 @@ def main(cfg: RootConfig):
 
     print(f"Model parameters: {count_parameters(model)}")
 
-    #NOTE: Create checkpoint directory
-    if not os.path.exists(cfg.checkpoint_path):
-        os.makedirs(cfg.checkpoint_path)
+    os.makedirs(cfg.checkpoint_path, exist_ok=True)
 
     conf_dict = OmegaConf.to_container(cfg, resolve=True)
     conf_dict["mantra_commit"] = mantra_commit()
