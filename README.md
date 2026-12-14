@@ -216,7 +216,7 @@ The paper's runs compose three config groups on top of that:
 `+cy/experiment=<model>` holds the protocol (`config/cy/experiment/base.yaml`:
 split seed, batch size, epochs, early stopping, scheduler patience) and
 the model's size and learning rate; `+cy/chain=<stack>` the representation
-and feature stack (`skel`, `coords`, `coordsh`, `dualc`, `levic`,
+and feature stack (`skel`, `mc`, `coords`, `coordsh`, `dualc`, `levic`,
 `hasse1` to `hasse4`, `cwn`, `sccnn`, `cwn_ranks` and `sccnn_ranks` for
 `model.max_rank` above 2, `dect`, `simp1` to `simp4`, see
 `config/cy/chain/`);
