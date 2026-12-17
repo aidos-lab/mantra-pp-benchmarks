@@ -8,7 +8,7 @@ radius: 8.0
 scale: 64.0
 # Highest rank of the simplices in the transform: 0 the point set, 1 the
 # one-skeleton, 4 the full triangulation. The dect chain caches all ranks.
-max_rank: 4
+max_rank: ???
 
 hidden_channels: 144
 n_layers: 3

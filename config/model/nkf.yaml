@@ -9,7 +9,7 @@ radius: 8.0
 # all ranks. Each rank brings its own form network, so the parameter
 # count grows with max_rank at a fixed width (the cy experiment files
 # pick the width by rank).
-max_rank: 4
+max_rank: ???
 
 hidden_channels: 200
 dropout: 0.0

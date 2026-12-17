@@ -8,6 +8,8 @@ defaults:
 
 dataset:
   seed: 40
+  # Phases of one polytope stay in one split.
+  group_by: polytope_id
 
 trainer:
   weight_decay: 0.0

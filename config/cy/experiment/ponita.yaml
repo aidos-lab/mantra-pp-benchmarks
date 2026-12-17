@@ -5,6 +5,7 @@ defaults:
 
 model:
   hidden_channels: 96
+  pos_channels: 4
   n_layers: 5
 
 trainer:

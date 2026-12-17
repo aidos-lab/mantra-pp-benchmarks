@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import subprocess
 import time
 import uuid
@@ -197,6 +198,7 @@ def create_dataset(cfg):
                 # The split a run trained on the whole of this file gets.
                 ood_datasets[f"ood_{name}"] = CalabiYauDataset(
                     split_type=dataset_cfg.ood_split,
+                    force_reload=dataset_cfg.reload,
                     **{**dataset_parameters, "local_path": path, "limit": None},
                 )
             else:
@@ -208,6 +210,7 @@ def create_dataset(cfg):
                     pre_transform=pre_transform,
                     pre_transform_workers=dataset_cfg.pre_transform_workers,
                     transform=task_transform,
+                    force_reload=dataset_cfg.reload,
                 )
         for prefix, key in dataset_cfg.test_by.items():
             values = torch.tensor([int(data[key]) for data in test_dataset])
@@ -469,6 +472,8 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
     state_path = os.path.join(checkpoint_dir, "state.pt")
     if resume_dir and os.path.exists(state_path):
         state = torch.load(state_path, weights_only=False)
+        if state["config"] != OmegaConf.to_yaml(cfg):
+            raise ValueError(f"{state_path} was written by a run with another config")
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
@@ -522,6 +527,9 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
 
         log_metrics({**train_metrics, **val_metrics}, epoch=epoch, step=None, run=run, cfg=cfg)
 
+        if not math.isfinite(val_metrics['val/loss']):
+            raise ValueError(f"validation loss {val_metrics['val/loss']} in epoch {epoch}")
+
         scheduler.step(val_metrics['val/loss'])
 
         if last_val_loss is None or val_metrics['val/loss'] < last_val_loss:
@@ -541,7 +549,7 @@ def training_loop(train_dataloader, val_dataloader, model, accuracies, run, cfg,
                 "scheduler": scheduler.state_dict(), "rng": torch.get_rng_state(),
                 "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
                 "early_stopping_cnt": early_stopping_cnt, "last_val_loss": last_val_loss,
-                "best_val_metrics": best_val_metrics,
+                "best_val_metrics": best_val_metrics, "config": OmegaConf.to_yaml(cfg),
             }, state_path + ".tmp")
             os.replace(state_path + ".tmp", state_path)
 

@@ -11,8 +11,8 @@ pos_channels: null
 sa_ratios: [0.5, 0.5]
 sa_radii: [2.0, 4.0]
 # Points kept per group, the nearest within the radius. 512 never
-# truncates a group of lattice points; simplex points need a cap.
-max_num_neighbors: 512
+# truncates a group of lattice points.
+max_num_neighbors: 32
 # Neighbours of the k-NN interpolation of the node-level head.
 k: 3
 

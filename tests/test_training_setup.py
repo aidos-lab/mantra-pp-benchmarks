@@ -147,6 +147,14 @@ class EpochRun(FakeRun):
         self.epochs.append(values["epoch"])
 
 
+class KilledRun(EpochRun):
+    """Dies while logging epoch 1, after the state of epoch 0 was saved."""
+
+    def log(self, values):
+        if values["epoch"] == 1:
+            raise KeyboardInterrupt
+
+
 def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
     def cfg(max_epoch, resume_dir):
         return OmegaConf.create({
@@ -163,7 +171,8 @@ def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
 
     resume_dir = str(tmp_path / "resume")
     torch.manual_seed(0)
-    training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(1, resume_dir), {0: 0, 1: 1})
+    with pytest.raises(KeyboardInterrupt):
+        training_loop([batch], [batch], BatchLinear(), [], KilledRun(), cfg(3, resume_dir), {0: 0, 1: 1})
     # A requeued job builds a fresh model; the saved state must replace its weights.
     torch.manual_seed(1)
     run = EpochRun()
@@ -173,6 +182,9 @@ def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
     assert last_epoch == 2
     for a, b in zip(full.state_dict().values(), resumed.state_dict().values()):
         assert torch.equal(a, b)
+
+    with pytest.raises(ValueError, match="another config"):
+        training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(4, resume_dir), {0: 0, 1: 1})
 
 
 class FakeMantraDataset:
