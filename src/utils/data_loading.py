@@ -1,7 +1,7 @@
 import re
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Sampler
 import torch_geometric
 from torch_geometric.data import Data
 from torch_geometric.utils import is_sparse
@@ -296,3 +296,31 @@ def collate_simplicial_prev(batch):
         setattr(batched_data, con_type, sparse_mat)
 
     return batched_data
+
+
+class PointBudgetBatchSampler(Sampler[list[int]]):
+    """Batches of a Calabi-Yau dataset that hold at most `budget` points.
+
+    Samples are added in order until the next one would pass the budget;
+    a sample above the budget is a batch of its own. With `train`, the
+    order is drawn anew every epoch and the leftover last batch is
+    dropped: it can be a single sample, on which BatchNorm fails.
+    """
+
+    def __init__(self, dataset, budget: int, train: bool) -> None:
+        # `n_vertices` counts graph nodes in the Hasse and Levi chains.
+        self.sizes = torch.diff(dataset.slices["coords"]).tolist()
+        self.budget = budget
+        self.train = train
+
+    def __iter__(self):
+        n = len(self.sizes)
+        batch, points = [], 0
+        for i in torch.randperm(n).tolist() if self.train else range(n):
+            if batch and points + self.sizes[i] > self.budget:
+                yield batch
+                batch, points = [], 0
+            batch.append(i)
+            points += self.sizes[i]
+        if batch and not self.train:
+            yield batch

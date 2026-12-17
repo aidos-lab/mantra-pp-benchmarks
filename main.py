@@ -35,7 +35,7 @@ from mantra.transforms.task_transforms import (
 from src.schema import RootConfig
 from src.transforms import RemapLabels
 from src.utils.logging import log_metrics
-from src.utils.data_loading import collate_simplicial
+from src.utils.data_loading import PointBudgetBatchSampler, collate_simplicial
 from src.utils.train_utils import train, validate, test, init_metrics
 from src.utils.gpu_utils import is_blackwell_gpu, set_gpu_configs
 
@@ -286,6 +286,22 @@ def create_loaders(cfg, train_dataset, val_dataset, test_dataset, ood_datasets=N
     else:
         loader_cls = DataLoader
         loader_kwargs["collate_fn"] = collate_simplicial
+
+    budget = getattr(trainer_cfg, "points_per_batch", None)
+    if budget is not None:
+        del loader_kwargs["batch_size"]
+
+        def capped(dataset, train=False, **kwargs):
+            sampler = PointBudgetBatchSampler(dataset, budget, train)
+            return loader_cls(dataset, batch_sampler=sampler, **loader_kwargs, **kwargs)
+
+        resident = dict(persistent_workers=persistent_workers)
+        return (
+            capped(train_dataset, train=True, **resident),
+            capped(val_dataset, **resident),
+            capped(test_dataset),
+            {name: capped(dataset) for name, dataset in (ood_datasets or {}).items()},
+        )
 
     train_loader = loader_cls(
         train_dataset, shuffle=True, persistent_workers=persistent_workers, **loader_kwargs

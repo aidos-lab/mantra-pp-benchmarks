@@ -769,3 +769,20 @@ class TestCYHasseLadder:
             assert data.y.shape[0] == 5
         batch = next(iter(main.create_loaders(cfg, train, train, train)[0]))
         assert int(batch.vertex_mask.sum()) == batch.y.shape[0]
+
+    def test_points_per_batch_counts_points_not_diagram_nodes(self, tmp_path):
+        cfg = _cfg(
+            tmp_path, "task=chern_node", "trainer.points_per_batch=12",
+            "representation@dataset.transform.representation=hasse_diagram",
+            "dataset.transform.representation.feature_propagation=x",
+            "dataset.transform.representation.max_rank=2",
+            "transform@dataset.transform.embedding=propagate_convex_comb",
+            "~transform@dataset.transform.select_features",
+            "dataset.transform_order=[embedding,representation,kappa,select_attributes]",
+            rows=_kappa_rows(),
+        )
+        train, val, test, _, _ = main.create_dataset(cfg)
+        _, val_loader, test_loader, _ = main.create_loaders(cfg, train, val, test)
+        # 5 points and 25 diagram nodes per sample: two samples fit.
+        assert [batch.num_graphs for batch in val_loader] == [2, 2]
+        assert [batch.num_graphs for batch in test_loader] == [2, 2, 2]

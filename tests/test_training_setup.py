@@ -9,6 +9,7 @@ from torch_geometric.data import Data
 
 import main
 from main import create_loaders, create_model, training_loop
+from src.utils.data_loading import PointBudgetBatchSampler
 
 
 @pytest.mark.parametrize("num_workers", [0, 1])
@@ -310,3 +311,25 @@ def test_mantra_commit_names_the_imported_checkout(tmp_path, monkeypatch):
     (tmp_path / "mantra").mkdir()
     monkeypatch.setattr(mantra, "__file__", str(tmp_path / "mantra" / "__init__.py"))
     assert main.mantra_commit() == ""
+
+
+
+def _sized(sizes):
+    ends = torch.tensor([0, *sizes]).cumsum(0)
+    return SimpleNamespace(slices={"coords": ends})
+
+
+def test_point_budget_batches_cover_every_sample_in_order():
+    sizes = [5, 5, 5, 9, 2, 40, 12]
+    batches = list(PointBudgetBatchSampler(_sized(sizes), 12, train=False))
+    assert batches == [[0, 1], [2], [3, 4], [5], [6]]
+
+
+def test_point_budget_training_batches_are_shuffled_without_the_leftover():
+    torch.manual_seed(0)
+    sampler = PointBudgetBatchSampler(_sized([5] * 11), 10, train=True)
+    first, second = list(sampler), list(sampler)
+    assert first != second
+    for batches in (first, second):
+        assert [len(batch) for batch in batches] == [2] * 5
+        assert len({i for batch in batches for i in batch}) == 10
