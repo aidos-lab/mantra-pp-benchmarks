@@ -1,0 +1,16 @@
+# @package _global_
+# Three stages of one block, widths 112, 224 and 448. chern_node and the
+# kappa tasks run pointtransformer_node.
+defaults:
+  - /cy/experiment/base
+  - override /model: point_transformer
+
+model:
+  hidden_channels: 112
+  n_layers: 1
+  ratios: [0.25, 0.25]
+  # The points are 4-dimensional; further columns of `x` are features.
+  pos_channels: 4
+
+trainer:
+  learning_rate: 0.001

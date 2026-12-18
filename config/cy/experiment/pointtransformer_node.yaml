@@ -1,0 +1,8 @@
+# @package _global_
+# The decoder of the per-point levels doubles the number of blocks,
+# hence the smaller widths (80, 160 and 320).
+defaults:
+  - /cy/experiment/pointtransformer
+
+model:
+  hidden_channels: 80
