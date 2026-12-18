@@ -190,6 +190,16 @@ def create_dataset(cfg):
         train_dataset = CalabiYauDataset(
             split_type="train", force_reload=dataset_cfg.reload, **dataset_parameters
         )
+        if dataset_cfg.train_fraction is not None:
+            if not 0 < dataset_cfg.train_fraction <= 1:
+                raise ValueError("dataset.train_fraction must be in (0, 1]")
+            # Fractions are nested, and cycling keeps the steps per epoch.
+            order = torch.randperm(
+                len(train_dataset),
+                generator=torch.Generator().manual_seed(dataset_cfg.seed),
+            )
+            kept = order[: max(1, round(dataset_cfg.train_fraction * len(order)))]
+            train_dataset = train_dataset[kept[torch.arange(len(order)) % len(kept)]]
         val_dataset = CalabiYauDataset(split_type="val", **dataset_parameters)
         test_dataset = CalabiYauDataset(split_type="test", **dataset_parameters)
         ood_datasets = {}
@@ -399,7 +409,14 @@ def main(cfg: RootConfig):
     target_mean_std = None
     if cfg.task.task_type == "regression":
         # Raw train-split target column; one entry per vertex or triangle below graph level.
-        values = train_ds._data[cfg.task.target].reshape(-1).float()
+        values = train_ds._data[cfg.task.target]
+        if cfg.dataset.train_fraction is not None:
+            # The labels outside the kept share count as unknown.
+            ends = train_ds.slices[cfg.task.target]
+            values = torch.cat(
+                [values[ends[i] : ends[i + 1]] for i in sorted(set(train_ds.indices()))]
+            )
+        values = values.reshape(-1).float()
         target_mean_std = values.mean().item(), values.std().clamp_min(1e-6).item()
     model = create_model(cfg, num_features, label_to_index, target_mean_std)
 

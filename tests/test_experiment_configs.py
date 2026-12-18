@@ -41,7 +41,8 @@ def test_cy_experiment_and_chain_compose(experiment, chain):
 @pytest.mark.parametrize("task", TASKS)
 def test_cy_task_rows_stratify_classification_on_their_target(task):
     cfg = _compose(EXPERIMENTS[0], CHAINS[0], task)
-    if cfg.task.task_type == "classification":
+    # toric_complete keeps the plain grouped split of the other Kähler rows.
+    if cfg.task.task_type == "classification" and task != "toric_complete":
         assert cfg.dataset.use_stratified
         assert cfg.dataset.label_source == cfg.task.target
     else:

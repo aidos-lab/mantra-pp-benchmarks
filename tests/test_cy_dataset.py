@@ -138,6 +138,27 @@ class TestCYRegression:
             assert data.y.item() == float(data.h12)
 
 
+class TestCYTrainFraction:
+    def test_keeps_nested_subsets_and_the_epoch_length(self, tmp_path):
+        full = main.create_dataset(_cfg(tmp_path, "task=hodge_reg"))
+        kept = {}
+        for fraction in (0.1, 0.3, 0.5):
+            cfg = _cfg(tmp_path, "task=hodge_reg", f"dataset.train_fraction={fraction}")
+            train, val, test, _, _ = main.create_dataset(cfg)
+            kept[fraction] = {int(data.h11) for data in train}
+            assert len(train) == len(full[0])
+            for part, whole in ((val, full[1]), (test, full[2])):
+                assert [int(d.h11) for d in part] == [int(d.h11) for d in whole]
+
+        assert [len(kept[f]) for f in (0.1, 0.3, 0.5)] == [2, 6, 10]
+        assert kept[0.1] < kept[0.3] < kept[0.5] < {int(d.h11) for d in full[0]}
+
+    def test_rejects_a_share_outside_the_unit_interval(self, tmp_path):
+        cfg = _cfg(tmp_path, "task=hodge_reg", "dataset.train_fraction=1.5")
+        with pytest.raises(ValueError, match="train_fraction"):
+            main.create_dataset(cfg)
+
+
 class TestCYClassification:
     def test_mapping_spans_the_full_dataset(self, tmp_path):
         cfg = _cfg(tmp_path, "task=hodge_class", "task.target=h12")

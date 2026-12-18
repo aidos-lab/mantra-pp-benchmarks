@@ -13,6 +13,11 @@ local_path: null
 # own processed directory, so they are cheap for smoke tests.
 limit: null
 
+# Train on this share of the train split, validation and test unchanged.
+# The kept samples are repeated so that an epoch has as many steps as on
+# the whole split; a smaller share is a subset of a larger one.
+train_fraction: null
+
 # Splits stratify on / filter by the values of `label_source`.
 # Stratifying needs every kept value in each split, so switch it on
 # together with a `min_sample_per_class` that drops the rare values.

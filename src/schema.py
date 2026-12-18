@@ -53,6 +53,8 @@ class DatasetMeta:
     type: str = "mantra"
     # Only process the first `limit` samples (cy only).
     limit: int | None = None
+    # Share of the train split whose labels are used (cy only).
+    train_fraction: float | None = None
     version: str = "latest"
     dimension: int = 2
     local_path: str | None = None

@@ -1,11 +1,8 @@
-import pytest
 import torch
 from torch_geometric.data import Batch, Data
 
 from src.models.ect_counts import ect_counts, ect_counts_padded, seeded_directions
-from src.transforms import FaceIndex
-
-transforms = pytest.importorskip("mantra.transforms")
+from src.transforms import EulerCharacteristicTransform, FaceIndex
 
 # Two 4-dimensional complexes sharing no vertices: a 4-simplex with a cone point, and two glued 4-simplices.
 TRIANGULATIONS = [
@@ -25,7 +22,7 @@ def _samples():
 
 
 def _reference(samples, num_directions=16, resolution=24, radius=8.0):
-    ect = transforms.EulerCharacteristicTransform(
+    ect = EulerCharacteristicTransform(
         num_directions=num_directions, resolution=resolution, radius=radius, per_rank=True, seed=0
     )
     return torch.cat([ect(s.clone()).ect for s in samples]).float()

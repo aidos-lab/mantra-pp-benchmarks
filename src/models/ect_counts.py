@@ -1,6 +1,6 @@
 """Exact per-rank Euler characteristic transform, computed on the device.
 
-`mantra.transforms.EulerCharacteristicTransform` with `per_rank` counts,
+`src.transforms.EulerCharacteristicTransform` with `per_rank` counts,
 per direction and threshold, the faces of every rank whose highest vertex
 lies at or below the threshold; it runs once per sample, for one seeded
 direction set, and its output is cached. The functions here return the
