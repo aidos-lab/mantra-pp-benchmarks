@@ -4,6 +4,7 @@ max_epoch: 2
 batch_size: 256
 eval_batch_size: null
 points_per_batch: null
+accumulate_batches: 1
 early_stopping: 10
 scheduler_patience: 10
 device: cpu

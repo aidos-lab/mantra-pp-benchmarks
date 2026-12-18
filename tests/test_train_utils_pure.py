@@ -10,6 +10,7 @@ from torch_geometric.data import Data
 from src.utils.train_utils import (
     init_metrics,
     test as _test_entrypoint,
+    train,
     validate,
 )
 
@@ -147,3 +148,28 @@ class TestRegressionEvaluation:
             epoch=0,
         )
         assert run.logged[0]["test/mae"] == pytest.approx(1.0)
+
+
+class _Linear(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(3, 1)
+
+    def forward(self, batch):
+        return self.linear(batch.x)
+
+
+def test_accumulated_batches_step_like_their_union():
+    torch.manual_seed(0)
+    x, y = torch.randn(8, 3), torch.randn(8, 1)
+    chunks = [Data(x=x[i:i + 2], y=y[i:i + 2]) for i in range(0, 8, 2)]
+    whole, chunked = _Linear(), _Linear()
+    chunked.load_state_dict(whole.state_dict())
+
+    for model, batches, accumulate in ((whole, [Data(x=x, y=y)], 1), (chunked, chunks, 4)):
+        cfg = SimpleNamespace(trainer=SimpleNamespace(device="cpu", accumulate_batches=accumulate))
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+        train(model, optimizer, batches, torch.nn.MSELoss(), [], cfg)
+
+    torch.testing.assert_close(chunked.linear.weight, whole.linear.weight)
+    torch.testing.assert_close(chunked.linear.bias, whole.linear.bias)

@@ -18,6 +18,8 @@ class TrainerMeta:
     eval_batch_size: int | None = None
     # Max polytope points in batch; replaces batch sizes when set.
     points_per_batch: int | None = None
+    # Batches per optimizer step; their gradients are averaged.
+    accumulate_batches: int = 1
 
 @dataclass
 class MetricMeta:
