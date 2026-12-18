@@ -4,5 +4,8 @@ defaults:
   - /cy/experiment/base
   - override /model: dect
 
+model:
+  hidden_channels: 320
+
 trainer:
   learning_rate: 0.0005

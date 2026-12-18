@@ -4,7 +4,7 @@ defaults:
   - override /model: gine
 
 model:
-  hidden_channels: 252
+  hidden_channels: 464
   n_layers: 4
   dropout: 0.2
   edge_channels: 4

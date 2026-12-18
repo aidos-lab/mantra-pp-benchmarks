@@ -1,7 +1,8 @@
 # @package _global_
-# Node-level size: the point encoder and the wider readout add
-# parameters, and the triangle task a two-layer head.
+# Node-level size, set on chern_node: the point encoder and the wider
+# readout add parameters. The two-layer head of the kappa tasks comes on
+# top (2.46M at max_rank 2).
 defaults:
   - /cy/experiment/nkf
 
-nkf_width: [280, 248, 220, 202, 190]
+nkf_width: [624, 560, 496, 464, 432]

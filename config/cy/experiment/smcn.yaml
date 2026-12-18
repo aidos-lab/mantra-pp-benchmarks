@@ -5,7 +5,7 @@ defaults:
 
 # Pairs (vertex, triangle) on the ranks 0 to 2, as CWN reads them.
 model:
-  hidden_channels: 112
+  hidden_channels: 240
   n_layers: 4
   n_cin_layers: 1
 
