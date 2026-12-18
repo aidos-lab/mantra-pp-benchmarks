@@ -689,8 +689,7 @@ class TestCYSparseOperatorCache:
         torch.manual_seed(0)
         model = SCCNN(
             in_channels=[3, 3, 3], hidden_channels=[8, 8, 8], out_channels=1,
-            sc_order=3, n_layers=2, task_level=level,
-            head_layers=0 if level == "graph" else 2,
+            sc_order=3, n_layers=2, task_level=level, head_layers=2,
         ).eval()
 
         assert torch.equal(coo.y, sparse.y)

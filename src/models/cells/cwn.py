@@ -436,7 +436,13 @@ class CWN(torch.nn.Module):
         # Candidate triangles need not be cells, so they read the vertices.
         if task_level == 'candidate':
             self.candidate_readout = head(hidden_channels[0], kwargs['out_channels'], head_layers)
-        self.graph_readout = MLP(in_channels=hidden_channels[0], hidden_channels=hidden_channels[0], out_channels=kwargs['out_channels'], num_layers=2)
+        # With `head_layers` the shared head replaces the MLP; on graph
+        # tasks it reads the summed 0-cells instead of being summed.
+        self.head_layers = head_layers
+        if not head_layers:
+            self.graph_readout = MLP(in_channels=hidden_channels[0], hidden_channels=hidden_channels[0], out_channels=kwargs['out_channels'], num_layers=2)
+        elif task_level in ('graph', 'node'):
+            self.graph_readout = head(hidden_channels[0], kwargs['out_channels'], head_layers)
 
     def _reconstruct(self, batch, name):
         idx = batch[f"{name}_idx"]
@@ -512,6 +518,8 @@ class CWN(torch.nn.Module):
         out = self.readout(model_out, incidence_map)
         if self.task_level == 'candidate':
             return self.candidate_readout(target_rows(out['x_0'], batch, 'candidate'))
+        if self.task_level == 'graph' and self.head_layers:
+            return self.graph_readout(scatter_add(out['x_0'], batch['batch_0'], dim=-2))
         out = self.graph_readout(out['x_0'])
 
         # Node-level tasks keep the per-0-cell predictions of the readout

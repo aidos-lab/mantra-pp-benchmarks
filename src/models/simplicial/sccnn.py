@@ -353,10 +353,14 @@ class SCCNN(nn.Module):
         elif task_level == 'candidate':
             self.candidate_readout = head(hidden_channels[0], out_channels, head_layers)
         else:
+            # With `head_layers` the ranks are summed at the vertex width
+            # and the shared head reads the sum.
+            width = hidden_channels[0] if head_layers else out_channels
             for rank, channels in enumerate(hidden_channels):
                 setattr(
-                    self, f"readout_{rank}", SumReadout(channels, out_channels)
+                    self, f"readout_{rank}", SumReadout(channels, width)
                 )
+            self.graph_readout = head(width, out_channels, head_layers) if head_layers else nn.Identity()
 
     def _reconstruct(self, batch, name):
         idx = batch[f"{name}_idx"]
@@ -411,4 +415,4 @@ class SCCNN(nn.Module):
         for rank in ranks[1:]:
             out = out + getattr(self, f"readout_{rank}")(x_all[rank], x_bel[rank])
 
-        return out
+        return self.graph_readout(out)

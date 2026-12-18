@@ -104,8 +104,7 @@ def test_sccnn_outputs_match_the_sparse_path(task_level, rows):
     torch.manual_seed(0)
     model = SCCNN(
         in_channels=[4, 4, 4], hidden_channels=[8, 8, 8], out_channels=2,
-        sc_order=3, n_layers=2, task_level=task_level,
-        head_layers=0 if task_level == "graph" else 2,
+        sc_order=3, n_layers=2, task_level=task_level, head_layers=2,
     ).eval()
 
     sparse = model(collate_simplicial(samples))

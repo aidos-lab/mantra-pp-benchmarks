@@ -368,6 +368,28 @@ class TestTriangleHeads:
         assert [type(m) for m in readout(model)] == [nn.Sequential, nn.Linear]
         assert model(batch()).shape == (rows, 1)
 
+    @pytest.mark.parametrize("task_level,rows", [("graph", 2), ("node", 7)])
+    @pytest.mark.parametrize("build,batch", [
+        (lambda level: CWN(in_channels=[3, 3, 3], hidden_channels=[4, 4, 4], n_layers=1, out_channels=1,
+                           task_level=level, head_layers=2), _cwn_batch),
+        (lambda level: SCCNN(in_channels=[3, 3, 3], hidden_channels=[4, 4, 4], n_layers=1, out_channels=1,
+                             task_level=level, head_layers=2, conv_order=1, sc_order=2), _sccnn_batch),
+    ], ids=["cwn", "sccnn"])
+    def test_simplicial_models_take_head_layers_on_graph_and_node_tasks(self, build, batch, task_level, rows):
+        torch.manual_seed(0)
+        model = build(task_level)
+        model.eval()
+        readout = model.node_readout if hasattr(model, "node_readout") else model.graph_readout
+        assert [type(m) for m in readout] == [nn.Sequential, nn.Linear]
+        out = model(batch())
+        assert out.shape == (rows, 1)
+        if task_level == "graph":
+            # The head reads the sum, so the output is no sum over cells.
+            pooled = []
+            readout.register_forward_hook(lambda _, args, __: pooled.append(args[0]))
+            model(batch())
+            assert pooled[0].shape == (2, 4)
+
 
 class TestSCCNNNodeHead:
     def test_node_output_shape(self):
