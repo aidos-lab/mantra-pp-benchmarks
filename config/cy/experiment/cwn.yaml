@@ -9,4 +9,4 @@ model:
   n_layers: 6
 
 trainer:
-  learning_rate: 0.0005
+  learning_rate: 0.001

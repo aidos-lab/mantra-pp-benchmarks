@@ -8,4 +8,4 @@ model:
   hidden_channels: 320
 
 trainer:
-  learning_rate: 0.0005
+  learning_rate: 0.001

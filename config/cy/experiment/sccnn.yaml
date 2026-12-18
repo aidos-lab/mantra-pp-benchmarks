@@ -11,4 +11,4 @@ model:
   aggr_norm: False
 
 trainer:
-  learning_rate: 0.0005
+  learning_rate: 0.001

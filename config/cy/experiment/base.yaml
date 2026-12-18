@@ -13,7 +13,8 @@ dataset:
 
 trainer:
   weight_decay: 0.0
-  batch_size: 256
+  # About 256 triangulations of mean size (11.8 polytope points).
+  points_per_batch: 3000
   max_epoch: 150
   early_stopping: 20
   scheduler_patience: 5
