@@ -309,7 +309,8 @@ class PointBudgetBatchSampler(Sampler[list[int]]):
 
     def __init__(self, dataset, budget: int, train: bool) -> None:
         # `n_vertices` counts graph nodes in the Hasse and Levi chains.
-        self.sizes = torch.diff(dataset.slices["coords"]).tolist()
+        sizes = torch.diff(dataset.slices["coords"])
+        self.sizes = sizes[dataset.indices()].tolist()
         self.budget = budget
         self.train = train
 

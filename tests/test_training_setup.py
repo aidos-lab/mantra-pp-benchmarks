@@ -328,7 +328,9 @@ def test_mantra_commit_names_the_imported_checkout(tmp_path, monkeypatch):
 
 def _sized(sizes):
     ends = torch.tensor([0, *sizes]).cumsum(0)
-    return SimpleNamespace(slices={"coords": ends})
+    return SimpleNamespace(
+        slices={"coords": ends}, indices=lambda: range(len(sizes))
+    )
 
 
 def test_point_budget_batches_cover_every_sample_in_order():
