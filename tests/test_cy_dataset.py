@@ -770,6 +770,27 @@ class TestCYHasseLadder:
         batch = next(iter(main.create_loaders(cfg, train, train, train)[0]))
         assert int(batch.vertex_mask.sum()) == batch.y.shape[0]
 
+    def test_edge_vectors_join_the_barycentres_of_a_link(self, tmp_path):
+        cfg = _cfg(
+            tmp_path, "task=chern_node",
+            "representation@dataset.transform.representation=hasse_diagram",
+            "dataset.transform.representation.feature_propagation=x",
+            "dataset.transform.representation.max_rank=2",
+            "dataset.transform.representation.rank_feature=true",
+            "transform@dataset.transform.embedding=propagate_convex_comb",
+            "~transform@dataset.transform.select_features",
+            "+transform@dataset.transform.edges=edge_vectors",
+            "dataset.transform.edges.source=x",
+            "dataset.transform.edges.columns=3",
+            "dataset.transform_order=[embedding,representation,kappa,select_attributes,edges]",
+            rows=_kappa_rows(),
+        )
+        data = main.create_dataset(cfg)[0][0]
+        sender, receiver = data.edge_index
+        assert data.edge_attr.shape == (data.edge_index.shape[1], 3)
+        assert torch.equal(data.edge_attr, data.x[sender, :3] - data.x[receiver, :3])
+        assert (data.edge_attr.abs().sum(1) > 0).all()
+
     def test_points_per_batch_counts_points_not_diagram_nodes(self, tmp_path):
         cfg = _cfg(
             tmp_path, "task=chern_node", "trainer.points_per_batch=12",

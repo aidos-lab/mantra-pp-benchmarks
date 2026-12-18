@@ -20,15 +20,26 @@ class EdgeVectors(BaseTransform):
         Attribute holding one coordinate row per node.
     target : str
         Attribute to write, one row per column of `edge_index`.
+    columns : int, optional
+        Leading columns of `source` that are the position; all by default.
+        On a Hasse diagram the positions are the barycentres in `x`, ahead
+        of the one-hot of the rank.
     """
 
-    def __init__(self, source: str = "coords", target: str = "edge_attr"):
+    def __init__(
+        self,
+        source: str = "coords",
+        target: str = "edge_attr",
+        columns: int | None = None,
+    ):
         super().__init__()
         self.source = source
         self.target = target
+        self.columns = columns
 
     def forward(self, data):
         points = torch.as_tensor(data[self.source], dtype=torch.float32)
+        points = points[:, : self.columns]
         sender, receiver = data.edge_index
         data[self.target] = points[sender] - points[receiver]
         return data
