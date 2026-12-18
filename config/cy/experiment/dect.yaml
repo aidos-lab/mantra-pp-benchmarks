@@ -5,7 +5,7 @@ defaults:
   - override /model: dect
 
 model:
-  hidden_channels: 320
+  hidden_channels: 288
 
 trainer:
   learning_rate: 0.001

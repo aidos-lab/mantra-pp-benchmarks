@@ -5,7 +5,7 @@ defaults:
   - override /model: deepsets
 
 model:
-  hidden_channels: 496
+  hidden_channels: 448
   n_layers: 8
 
 trainer:

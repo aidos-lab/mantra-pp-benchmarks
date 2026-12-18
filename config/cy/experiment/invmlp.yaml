@@ -5,7 +5,7 @@ defaults:
   - override /model: inv_feature_mlp
 
 model:
-  hidden_channels: 528
+  hidden_channels: 464
   # The largest polytope of the test files has 85 points.
   max_points: 85
 

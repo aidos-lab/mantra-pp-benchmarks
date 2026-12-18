@@ -19,4 +19,9 @@ trainer:
   early_stopping: 20
   scheduler_patience: 5
 
+# The readout of every model is the same two-layer MLP (`head` in
+# src/models/utils.py); the widths of this group include it.
+model:
+  head_layers: 2
+
 compile: False

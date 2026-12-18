@@ -7,7 +7,7 @@ defaults:
   - override /model: nkf
 
 # Width for max_rank 0 to 4.
-nkf_width: [800, 672, 592, 528, 480]
+nkf_width: [624, 560, 496, 464, 432]
 
 model:
   hidden_channels: ${oc.select:nkf_width.${model.max_rank}}
