@@ -1,5 +1,7 @@
 defaults:
   - dataset
+  - /transform@transform.kappa: triangle_intersection_numbers
+  - /transform@transform.select_attributes: select_attributes
 
 # Calabi-Yau star triangulations from a parquet file. Requires the
 # mantra `cy` branch: `CalabiYau` is not part of mantra main.
@@ -17,6 +19,37 @@ limit: null
 use_stratified: False
 label_source: h11
 min_sample_per_class: null
+
+# Samples with the same value of this attribute share a split: set it to
+# polytope_id for a parquet with several phases per polytope
+# (scripts/cy/make_phases_parquet.py).
+group_by: null
+
+# Parquet files evaluated with the trained model and logged under
+# `ood_<name>/`, e.g. the polytopes of a vertex count left out of
+# `local_path`. Classification needs every class of them in train.
+ood_paths: {}
+# null evaluates these files whole; `test` only their test split under
+# the split settings of this run, i.e. the test set of a run trained on
+# such a file, so the two runs are scored on the same polytopes.
+ood_split: null
+# Attributes by whose values the test split is also scored, prefix ->
+# attribute, each value under `<prefix><value>/`: {n: polytope_vertex_count}
+# logs `n24/` and so on for the vertex counts of the training file, next
+# to a held-out count in `ood_paths`. The keep-list of the chain must
+# hold the attribute.
+test_by: {}
+
+# null uses every CPU the job may run on.
+pre_transform_workers: null
+
+# select_attributes comes last, so the cache holds only its keep_keys.
+transform_order:
+  - representation
+  - embedding
+  - select_features
+  - kappa
+  - select_attributes
 
 # 20% test split as in arXiv:2112.09117.
 train_parameters:

@@ -1,0 +1,13 @@
+# @package _global_
+# hasse2 with the vector between the barycentres of its two ends on every
+# link of the diagram, for the edge-feature GIN.
+defaults:
+  - /cy/chain/hasse2
+  - /transform@dataset.transform.edges: edge_vectors
+
+dataset:
+  transform:
+    edges:
+      source: x
+      columns: 4
+  transform_order: [propagate, representation, kappa, select_attributes, edges]

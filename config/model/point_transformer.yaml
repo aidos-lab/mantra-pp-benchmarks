@@ -1,0 +1,21 @@
+_target_: src.models.point_cloud.point_transformer.PointTransformer
+
+# Width of the first stage; every transition down doubles it.
+hidden_channels: 32
+# Residual Point Transformer blocks per stage.
+n_layers: 1
+out_channels: 1 # Get from task
+dropout: 0.0
+# Leading columns of `x` that are positions; null takes all of them.
+pos_channels: null
+# Share of the points every transition down keeps, at least one per set
+# (the paper keeps a quarter at each of four transitions).
+ratios: [0.25, 0.25]
+# Neighbours of a point in the blocks and of a kept point in the
+# transitions down, itself included, plus ties (16 in the paper).
+k: 16
+
+# the paper averages over the points; sum as in the other point-set models
+pool_method: sum
+task_level: graph # Get from task
+head_layers: 0

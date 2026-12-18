@@ -1,0 +1,18 @@
+_target_: src.transforms.SparseOperatorsToCOO
+
+# sparse_operators_sccnn with the operators the SCCNN reads up to rank 4, for
+# model.max_rank 3 and 4.
+keep:
+  - hodge_laplacian_0
+  - down_laplacian_1
+  - up_laplacian_1
+  - down_laplacian_2
+  - up_laplacian_2
+  - down_laplacian_3
+  - up_laplacian_3
+  - down_laplacian_4
+  - incidence_1
+  - incidence_2
+  - incidence_3
+  - incidence_4
+max_rank: 4

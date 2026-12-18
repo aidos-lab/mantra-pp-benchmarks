@@ -1,0 +1,6 @@
+_target_: src.transforms.EdgeVectors
+
+source: coords
+target: edge_attr
+# Leading columns of `source` that are the position; null takes all.
+columns: null

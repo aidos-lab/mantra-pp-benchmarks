@@ -1,0 +1,9 @@
+_target_: src.transforms.SparseOperatorsToCOO
+
+# The operators CWN reads with max_rank 2; SMCN reads the two incidence
+# matrices of the same cache.
+keep:
+  - incidence_1
+  - incidence_2
+  - adjacency_1
+max_rank: 2

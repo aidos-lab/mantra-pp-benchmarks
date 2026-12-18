@@ -1,0 +1,24 @@
+_target_: src.models.point_cloud.ponita.Ponita
+
+hidden_channels: 128
+n_layers: 5
+out_channels: 1 
+# Ori per point
+num_ori: 24
+# Kernel bassis di, null for same as hiden channels
+basis_channels: null
+# Highest degree of the monomials of the invariant
+degree: 3
+widening_factor: 4
+# Scaling
+layer_scale: null
+# How many first channels of x are positions, null is all of x
+pos_channels: null
+# Feed the positions as a vector input as well
+lift_positions: True
+# graph or complete 
+edges: graph
+
+pool_method: sum
+task_level: graph # Get from task
+head_layers: 0

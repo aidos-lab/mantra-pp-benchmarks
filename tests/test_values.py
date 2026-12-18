@@ -268,6 +268,18 @@ class TestResidualGatedGCNValues:
         assert out.shape == (2, 2)
         assert torch.isfinite(out).all()
 
+    def test_layer_matches_the_edge_wise_formula(self):
+        torch.manual_seed(0)
+        layer = ResidualGatedGCNLayer(in_dim=4, out_dim=4, batch_norm=False, residual=True)
+        x = torch.randn(6, 4)
+        src, dst = edge_index = torch.tensor([[0, 1, 2, 3, 4, 5, 0], [1, 2, 3, 4, 5, 0, 3]])
+
+        gates = torch.sigmoid(layer.gate_src(x[src]) + layer.gate_dst(x[dst]))
+        messages = torch.zeros(6, 4).index_add_(0, dst, gates * layer.msg_lin(x[src]))
+        expected = torch.relu(layer.self_lin(x) + messages) + x
+
+        assert torch.allclose(layer(x, edge_index), expected, atol=1e-6)
+
     def test_residual_only_when_dims_match(self):
         layer = ResidualGatedGCNLayer(in_dim=3, out_dim=5, batch_norm=False, residual=True)
         assert layer.residual is False

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +7,9 @@ import torch
 from omegaconf import OmegaConf
 from torch_geometric.data import Data
 
+import main
 from main import create_loaders, create_model, training_loop
+from src.utils.data_loading import PointBudgetBatchSampler
 
 
 @pytest.mark.parametrize("num_workers", [0, 1])
@@ -112,6 +115,7 @@ def test_training_loop_saves_typed_label_mapping(tmp_path):
                 "max_epoch": 1,
                 "early_stopping": 1,
                 "device": "cpu",
+                "scheduler_patience": 10,
                 "learning_rate": 0.01,
                 "weight_decay": 0.0,
             },
@@ -123,13 +127,64 @@ def test_training_loop_saves_typed_label_mapping(tmp_path):
         y=torch.tensor([0, 1]),
     )
 
+    run = FakeRun()
     training_loop(
-        [batch], [batch], BatchLinear(), [], FakeRun(), cfg, {4: 0, 12: 1}
+        [batch], [batch], BatchLinear(), [], run, cfg, {4: 0, 12: 1}
     )
 
     with open(tmp_path / "test-run" / "label_to_index.json") as file:
         records = json.load(file)
     assert records == [{"label": 4, "index": 0}, {"label": 12, "index": 1}]
+    assert {"val/loss", "train_eval/loss"} <= set(run.summary)
+
+
+class EpochRun(FakeRun):
+    def __init__(self):
+        self.summary = {}
+        self.epochs = []
+
+    def log(self, values):
+        self.epochs.append(values["epoch"])
+
+
+class KilledRun(EpochRun):
+    """Dies while logging epoch 1, after the state of epoch 0 was saved."""
+
+    def log(self, values):
+        if values["epoch"] == 1:
+            raise KeyboardInterrupt
+
+
+def test_training_loop_resume_matches_an_uninterrupted_run(tmp_path):
+    def cfg(max_epoch, resume_dir):
+        return OmegaConf.create({
+            "checkpoint_path": str(tmp_path / "plain"),
+            "resume_dir": resume_dir,
+            "trainer": {"max_epoch": max_epoch, "early_stopping": 10, "device": "cpu", "scheduler_patience": 10,
+                        "learning_rate": 0.1, "weight_decay": 0.0},
+            "task": {"loss": {"_target_": "torch.nn.CrossEntropyLoss"}},
+        })
+
+    batch = Data(x=torch.tensor([[0.0], [1.0], [2.0]]), y=torch.tensor([0, 1, 1]))
+    torch.manual_seed(0)
+    full, _ = training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(3, None), {0: 0, 1: 1})
+
+    resume_dir = str(tmp_path / "resume")
+    torch.manual_seed(0)
+    with pytest.raises(KeyboardInterrupt):
+        training_loop([batch], [batch], BatchLinear(), [], KilledRun(), cfg(3, resume_dir), {0: 0, 1: 1})
+    # A requeued job builds a fresh model; the saved state must replace its weights.
+    torch.manual_seed(1)
+    run = EpochRun()
+    resumed, last_epoch = training_loop([batch], [batch], BatchLinear(), [], run, cfg(3, resume_dir), {0: 0, 1: 1})
+
+    assert run.epochs == [1, 2]
+    assert last_epoch == 2
+    for a, b in zip(full.state_dict().values(), resumed.state_dict().values()):
+        assert torch.equal(a, b)
+
+    with pytest.raises(ValueError, match="another config"):
+        training_loop([batch], [batch], BatchLinear(), [], EpochRun(), cfg(4, resume_dir), {0: 0, 1: 1})
 
 
 class FakeMantraDataset:
@@ -251,3 +306,44 @@ def test_create_dataset_follows_transform_order_with_gaps(monkeypatch):
     cfg.dataset.transform_order = ["first"]
     with pytest.raises(ValueError, match="second"):
         main_module.create_dataset(cfg)
+
+
+def test_mantra_commit_names_the_imported_checkout(tmp_path, monkeypatch):
+    import subprocess
+
+    import mantra
+
+    root = Path(mantra.__file__).parent.parent
+    if (root / ".git").exists():
+        head = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True
+        ).stdout.strip()
+        assert main.mantra_commit().removesuffix("-dirty") == head
+    # A package outside a checkout has no commit, also inside another repository.
+    (tmp_path / "mantra").mkdir()
+    monkeypatch.setattr(mantra, "__file__", str(tmp_path / "mantra" / "__init__.py"))
+    assert main.mantra_commit() == ""
+
+
+
+def _sized(sizes):
+    ends = torch.tensor([0, *sizes]).cumsum(0)
+    return SimpleNamespace(
+        slices={"coords": ends}, indices=lambda: range(len(sizes))
+    )
+
+
+def test_point_budget_batches_cover_every_sample_in_order():
+    sizes = [5, 5, 5, 9, 2, 40, 12]
+    batches = list(PointBudgetBatchSampler(_sized(sizes), 12, train=False))
+    assert batches == [[0, 1], [2], [3, 4], [5], [6]]
+
+
+def test_point_budget_training_batches_are_shuffled_without_the_leftover():
+    torch.manual_seed(0)
+    sampler = PointBudgetBatchSampler(_sized([5] * 11), 10, train=True)
+    first, second = list(sampler), list(sampler)
+    assert first != second
+    for batches in (first, second):
+        assert [len(batch) for batch in batches] == [2] * 5
+        assert len({i for batch in batches for i in batch}) == 10

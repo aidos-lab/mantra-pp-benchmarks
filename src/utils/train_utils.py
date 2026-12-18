@@ -18,11 +18,14 @@ def train(model, optimizer, train_dataset, loss_fn, accuracies, cfg):
     metrics = defaultdict(float)
     losses = []
     batch_sizes = []
+    # The optimizer steps on the mean gradient of `accumulate` batches;
+    # batches left over at the end of an epoch are dropped.
+    accumulate = getattr(cfg.trainer, "accumulate_batches", 1)
+    optimizer.zero_grad(set_to_none=True)
 
     # Go over each batch
-    for batch in train_dataset:
+    for index, batch in enumerate(train_dataset, 1):
         batch = batch.to(cfg.trainer.device, non_blocking=(cfg.trainer.device != 'cpu'))
-        optimizer.zero_grad(set_to_none=True)
 
         y_hat = model(batch)
         y = batch.y
@@ -38,9 +41,11 @@ def train(model, optimizer, train_dataset, loss_fn, accuracies, cfg):
         for _, acc in accuracies:
             acc(y_hat.detach(), y)
 
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
+        (loss / accumulate).backward()
+        if index % accumulate == 0:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
 
     losses = torch.stack(losses)
     sizes = torch.tensor(batch_sizes, device=losses.device, dtype=losses.dtype)
@@ -52,10 +57,8 @@ def train(model, optimizer, train_dataset, loss_fn, accuracies, cfg):
 
     return metrics
 
-def validate(model,  val_dataset, loss_fn, accuracies, cfg):
-    """ Run the validation evaluation
-
-    """
+def validate(model, val_dataset, loss_fn, accuracies, cfg, prefix="val"):
+    """Evaluate one split in eval mode; metrics are logged under `prefix`."""
     model.eval()
     for _, acc in accuracies:
         acc.reset()
@@ -80,10 +83,10 @@ def validate(model,  val_dataset, loss_fn, accuracies, cfg):
 
         losses = torch.stack(losses)
         sizes = torch.tensor(batch_sizes, device=losses.device, dtype=losses.dtype)
-        metrics['val/loss'] = (losses * sizes).sum().item() / sizes.sum().item()
+        metrics[f'{prefix}/loss'] = (losses * sizes).sum().item() / sizes.sum().item()
 
     for name, acc in accuracies:
-        metrics[f"val/{name}"] = acc.compute().detach().cpu().item()
+        metrics[f"{prefix}/{name}"] = acc.compute().detach().cpu().item()
         acc.reset()
 
     return metrics

@@ -1,0 +1,6 @@
+# @package _global_
+# The cwn chain for `model.max_rank` 3 and 4: the cache keeps the
+# operators up to rank 4, so both ranks read the same one.
+defaults:
+  - cwn
+  - override /transform@dataset.transform.coo: sparse_operators_cwn_ranks

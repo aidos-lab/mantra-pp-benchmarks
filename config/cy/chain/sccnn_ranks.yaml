@@ -1,0 +1,6 @@
+# @package _global_
+# The sccnn chain for `model.max_rank` 3 and 4: the cache keeps the
+# operators up to rank 4, so both ranks read the same one.
+defaults:
+  - sccnn
+  - override /transform@dataset.transform.coo: sparse_operators_sccnn_ranks

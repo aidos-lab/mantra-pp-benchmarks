@@ -1,0 +1,27 @@
+# @package _global_
+# Protocol of the Calabi-Yau experiments, included by the model files of
+# this group, whose widths and depths give every model about 2M
+# parameters. The parquet, the device and the W&B project come from the
+# command line.
+defaults:
+  - override /dataset: cy
+
+dataset:
+  seed: 40
+  # Phases of one polytope stay in one split.
+  group_by: polytope_id
+
+trainer:
+  weight_decay: 0.0
+  # About 256 triangulations of mean size (11.8 polytope points).
+  points_per_batch: 3000
+  max_epoch: 150
+  early_stopping: 20
+  scheduler_patience: 5
+
+# The readout of every model is the same two-layer MLP (`head` in
+# src/models/utils.py); the widths of this group include it.
+model:
+  head_layers: 2
+
+compile: False

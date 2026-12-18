@@ -1,0 +1,15 @@
+# @package _global_
+# Three set-abstraction levels; chern_node runs pointnetpp_node.
+defaults:
+  - /cy/experiment/base
+  - override /model: pointnetpp
+
+model:
+  hidden_channels: 464
+  # The points are 4-dimensional; further columns of `x` are features.
+  pos_channels: 4
+  sa_ratios: [0.5, 0.5, 0.5]
+  sa_radii: [2.0, 4.0, 8.0]
+
+trainer:
+  learning_rate: 0.001
